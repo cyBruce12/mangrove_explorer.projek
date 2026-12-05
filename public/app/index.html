@@ -1,0 +1,2287 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mangrove Explorer - Wisata Alam & Edukasi</title>
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#064e3b">
+
+    <!-- 1. Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        mangrove: {
+                            950: '#022c22',
+                            900: '#064e3b',
+                            800: '#065f46',
+                            700: '#047857',
+                            600: '#059669',
+                            500: '#10b981',
+                            100: '#d1fae5',
+                            50: '#ecfdf5',s
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- 2. MAPLIBRE GL JS (WAJIB UNTUK PETA) -->
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+
+    <!-- 3. HTML5 QR CODE SCANNER (SCAN KAMERA ASLI) -->
+    <script src="/app/js/html5-qrcode.min.js"></script>
+
+    <!-- 3. FONT & STYLE -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .screen { display: none; }
+        .screen.active { display: flex; }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        .glass-dark {
+            background: rgba(6, 78, 59, 0.85);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+        }
+
+        .form-input {
+            transition: all 0.2s ease;
+        }
+        .form-input:focus {
+            outline: none;
+            border-color: #059669;
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.15);
+            background-color: #ffffff;
+        }
+
+        .form-input.error { border-color: #ef4444; }
+        .error-text { color: #ef4444; font-size: 0.75rem; margin-top: 0.35rem; display: none; }
+        .error-text.show { display: block; }
+
+        .hero-banner {
+            background-image: linear-gradient(180deg, rgba(2, 44, 34, 0.75) 0%, rgba(6, 78, 59, 0.9) 100%), url('/app/img/latar1.jpg');
+            background-size: cover;
+            background-position: center;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @keyframes scan {
+            0% { transform: translateY(-90px); opacity: 0.8; }
+            50% { transform: translateY(90px); opacity: 1; }
+            100% { transform: translateY(-90px); opacity: 0.8; }
+        }
+
+        .route-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .route-card:hover {
+            transform: translateY(-4px);
+        }
+        .route-card.selected {
+            border-color: #059669;
+            outline: 3px solid #10b981;
+            outline-offset: 2px;
+            transform: scale(1.03);
+            box-shadow: 0 16px 24px -6px rgba(5, 150, 105, 0.25);
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.1); opacity: 0.4; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+        .pulse-emergency {
+            animation: pulse-ring 1.8s infinite ease-in-out;
+        }
+
+        @keyframes slideDown {
+            from { opacity: 0; transform: translate(-50%, -15px); }
+            to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        #nav-instruction-panel { animation: slideDown 0.35s ease-out; }
+
+        /* REAL-TIME CAMERA SCANNER VIEWPORT (GERBANG & KAMERA PINTAR POI) */
+        #qr-reader, #poi-qr-reader {
+            width: 100% !important;
+            height: 100% !important;
+            position: absolute !important;
+            inset: 0 !important;
+            border: none !important;
+            padding: 0 !important;
+            background: transparent !important;
+        }
+        #qr-reader video, #poi-qr-reader video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+            object-position: center center !important;
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+        }
+        #qr-reader__scan_region, #poi-qr-reader__scan_region {
+            display: none !important;
+        }
+        #qr-reader__dashboard_section,
+        #qr-reader__dashboard,
+        #poi-qr-reader__dashboard_section,
+        #poi-qr-reader__dashboard {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col bg-slate-50 antialiased selection:bg-emerald-500 selection:text-white">
+
+    <!-- FLOATING SOS STATUS HUD (Live Tracking for Visitor) -->
+    <div id="sos-live-hud" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[150] w-11/12 max-w-md transition-all duration-300">
+        <div id="sos-hud-box" class="p-4 rounded-2xl shadow-2xl backdrop-blur-md border flex items-start gap-3.5 bg-red-600/95 text-white border-red-400">
+            <div id="sos-hud-icon" class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl flex-shrink-0 animate-bounce">
+                🚨
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <h4 id="sos-hud-title" class="font-extrabold text-xs tracking-wide uppercase">Panggilan SOS Terkirim</h4>
+                    <span id="sos-hud-badge" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/25 text-white">Menunggu Petugas</span>
+                </div>
+                <p id="sos-hud-desc" class="text-xs text-white/90 mt-1 leading-relaxed">
+                    Sinyal darurat aktif. Koordinat GPS Anda sedang dipantau oleh pengawas pos mangrove.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL PERINGATAN CHECKOUT DARI ADMIN -->
+    <div id="modal-checkout-warning" class="hidden fixed inset-0 z-[160] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-400">
+            <div class="w-14 h-14 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4">
+                ⚠️
+            </div>
+            <h3 class="text-center font-bold text-gray-900 text-base mb-2">Peringatan Pos Pengawas</h3>
+            <p id="warning-message-text" class="text-xs text-gray-600 text-center leading-relaxed mb-6 bg-amber-50 p-3 rounded-xl border border-amber-200">
+                Waktu kunjungan Anda telah selesai atau sistem mendeteksi Anda telah berada di luar area. Mohon segera selesaikan sesi kunjungan.
+            </p>
+            <div class="space-y-2">
+                <button onclick="bukaModalCheckout()" class="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-bold rounded-xl text-xs transition shadow-md shadow-emerald-200 flex items-center justify-center gap-2">
+                    <span>✅ Selesaikan Kunjungan (Check-out)</span>
+                </button>
+                <button onclick="document.getElementById('modal-checkout-warning').classList.add('hidden')" class="w-full py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-600 font-semibold rounded-xl text-xs transition">
+                    Tutup Sementara
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL PILIHAN CHECKOUT (TIKET HARIAN) -->
+    <div id="modal-pilihan-checkout" class="hidden fixed inset-0 z-[170] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-gray-100">
+            <div class="w-14 h-14 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4">
+                🏁
+            </div>
+            <h3 class="text-base font-bold text-gray-900 text-center mb-1">Selesaikan Sesi Jalur Ini</h3>
+            <p class="text-xs text-gray-500 text-center mb-5">
+                Pilih apakah Anda ingin istirahat & lanjut menjelajahi jalur lain nanti, atau telah selesai dan akan keluar dari kawasan.
+            </p>
+            <div class="space-y-2.5">
+                <button onclick="konfirmasiSelesaiJalur(false)" class="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition shadow-md shadow-emerald-200 flex flex-col items-center justify-center text-center">
+                    <span>🏁 Selesai Jalur Ini (Tiket Harian Tetap Aktif)</span>
+                    <span class="text-[10px] font-normal text-emerald-100 mt-0.5">Bebas pilih rute lain hari ini tanpa registrasi ulang</span>
+                </button>
+                <button onclick="konfirmasiSelesaiJalur(true)" class="w-full py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-xl text-xs border border-rose-200 transition text-center">
+                    🚪 Keluar Kawasan (Akhiri Kunjungan Hari Ini)
+                </button>
+                <button onclick="tutupModalCheckout()" class="w-full py-2 text-gray-400 hover:text-gray-600 font-medium text-xs transition text-center">
+                    Batal / Lanjutkan Tracking
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCREEN 1: DASBOR UTAMA -->
+    <div id="screen-dashboard" class="screen active flex-col min-h-screen">
+        <!-- Floating Glass Header -->
+        <header class="bg-white/90 backdrop-blur-md border-b border-gray-100 sticky top-0 z-50 transition-all">
+            <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl overflow-hidden shadow-sm border border-emerald-500/20 flex-shrink-0 bg-emerald-50 flex items-center justify-center">
+                        <img src="/app/img/logo_mangrove.jpg" alt="Logo" class="w-full h-full object-cover">
+                    </div>
+                    <div>
+                        <h1 class="text-sm font-bold text-gray-900 leading-tight">Mangrove Explorer</h1>
+                        <p class="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                            Kawasan Wisata Bengkalis
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-3 py-1 bg-emerald-50 text-emerald-800 text-[11px] font-bold rounded-full border border-emerald-200/60 flex items-center gap-1">
+                        <span>🍃</span> Ekowisata
+                    </span>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-grow pb-16">
+            <!-- Modern Hero Banner -->
+            <div class="hero-banner text-white px-4 pt-12 pb-20 relative overflow-hidden">
+                <div class="max-w-6xl mx-auto relative z-10 text-center">
+                    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/10 backdrop-blur-md rounded-full text-xs font-semibold text-emerald-200 border border-white/15 mb-4 shadow-sm">
+                        <span>🌿</span>
+                        <span>Ekowisata & Konservasi Mangrove Bengkalis</span>
+                    </div>
+                    <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight max-w-2xl mx-auto leading-tight mb-4">
+                        Jelajahi Pesona Hijau & Edukasi Hutan Bakau
+                    </h2>
+                    <p class="text-sm md:text-base text-emerald-100/90 max-w-xl mx-auto leading-relaxed mb-8">
+                        Navigasi pintar turn-by-turn, informasi flora-fauna interaktif, dan pemantauan keselamatan real-time untuk pengalaman jelajah terbaik Anda.
+                    </p>
+
+                    <!-- Quick Actions Buttons -->
+                    <div class="flex flex-wrap items-center justify-center gap-3.5 max-w-md mx-auto">
+                        <button onclick="handleTombolScanMasuk()"
+                                class="flex-1 min-w-[160px] py-3.5 px-6 bg-gradient-to-r from-emerald-500 to-teal-400 text-gray-900 font-bold rounded-2xl shadow-lg shadow-emerald-950/40 hover:from-emerald-400 hover:to-teal-300 transition-all flex items-center justify-center gap-2 group active:scale-95">
+                            <svg class="w-5 h-5 text-gray-900 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path></svg>
+                            <span>Scan QR Masuk</span>
+                        </button>
+                        <button onclick="handleTombolRegistrasi()"
+                                class="flex-1 min-w-[160px] py-3.5 px-6 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-semibold rounded-2xl border border-white/20 transition-all flex items-center justify-center gap-2 active:scale-95">
+                            <svg class="w-5 h-5 text-emerald-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
+                            <span>Registrasi Digital</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Subtle Bottom Wave -->
+                <div class="absolute bottom-0 left-0 right-0 h-8 bg-slate-50 rounded-t-[32px]"></div>
+            </div>
+
+            <!-- Content Area -->
+            <div class="max-w-6xl mx-auto px-4 -mt-2">
+                <!-- Banner Pengingat Sesi Navigasi Aktif (Hanya muncul jika sedang dalam sesi jelajah) -->
+                <div id="active-session-banner" class="hidden mb-6 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white p-4 px-5 rounded-2xl shadow-lg shadow-emerald-950/15 flex flex-col sm:flex-row items-center justify-between gap-3 border border-emerald-400/30">
+                    <div class="flex items-center gap-3">
+                        <span class="w-3.5 h-3.5 rounded-full bg-emerald-300 animate-ping flex-shrink-0"></span>
+                        <div>
+                            <p class="font-bold text-xs md:text-sm">Sesi Jelajah Anda Sedang Berlangsung!</p>
+                            <p class="text-[11px] text-emerald-100">GPS dan pelacakan rute Anda masih aktif berjalan.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <button onclick="lanjutkanSesiNavigasi()" class="flex-1 sm:flex-none px-4 py-2 bg-white text-emerald-800 font-bold text-xs rounded-xl hover:bg-emerald-50 transition shadow-sm whitespace-nowrap">
+                            Buka Peta Navigasi &rarr;
+                        </button>
+                        <button onclick="bukaModalCheckout()" class="px-3 py-2 bg-black/20 hover:bg-black/30 text-white text-xs rounded-xl transition whitespace-nowrap" title="Akhiri sesi sekarang">
+                            Selesai
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Banner Tiket Kunjungan Harian Aktif (Muncul saat tidak ada sesi live, namun Daily Pass masih aktif hari ini) -->
+                <div id="daily-pass-banner" class="hidden mb-6 bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white p-4 px-5 rounded-2xl shadow-lg border border-emerald-400/40">
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-xl flex-shrink-0 border border-white/10">
+                                🎟️
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <p class="font-bold text-xs md:text-sm" id="daily-pass-text-title">Tiket Harian Aktif</p>
+                                    <span class="px-2 py-0.5 bg-emerald-400 text-slate-900 text-[10px] font-extrabold rounded">HARI INI</span>
+                                </div>
+                                <p class="text-[11px] text-emerald-100" id="daily-pass-text-subtitle">
+                                    Anda sudah terdaftar hari ini. Bebas melanjutkan tracking ke jalur berikutnya kapan saja tanpa registrasi ulang.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 w-full sm:w-auto">
+                            <button onclick="showScreen('screen-routes')" class="flex-1 sm:flex-none px-4 py-2 bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-bold text-xs rounded-xl transition shadow-sm whitespace-nowrap">
+                                Pilih Jalur Lain &rarr;
+                            </button>
+                            <button onclick="akhiriKunjunganHariIni()" class="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs rounded-xl transition whitespace-nowrap" title="Akhiri seluruh kunjungan hari ini">
+                                Keluar Kawasan
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Banner Akses Cepat Kamera Pintar POI -->
+                <button onclick="bukaKameraPintarPoi()"
+                        class="w-full py-3.5 px-4 mb-6 bg-gradient-to-r from-teal-800 via-emerald-800 to-green-800 hover:from-teal-900 hover:to-emerald-900 text-white rounded-2xl shadow-lg shadow-teal-900/15 transition flex items-center justify-between text-left group">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl flex-shrink-0 group-hover:scale-105 transition">
+                            📷
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold leading-tight flex items-center gap-1.5">
+                                <span>Kamera Pintar: Scan Papan POI</span>
+                                <span class="px-1.5 py-0.5 bg-emerald-400 text-slate-900 text-[9px] font-extrabold rounded">EDUKASI</span>
+                            </h4>
+                            <p class="text-[10px] text-teal-100 mt-0.5">Pindai QR tiang edukasi untuk melihat video, foto & penjelasan ekosistem</p>
+                        </div>
+                    </div>
+                    <span class="px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold rounded-xl whitespace-nowrap ml-2">
+                        Buka Kamera &rarr;
+                    </span>
+                </button>
+
+                <!-- 4 Highlight Cards -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3.5 mb-10">
+                    <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-xl flex-shrink-0">
+                            🧭
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">GPS Realtime</h4>
+                            <p class="text-[11px] text-gray-400">Panduan belokan akurat</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center text-xl flex-shrink-0">
+                            🌿
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">3 Pilihan Jalur</h4>
+                            <p class="text-[11px] text-gray-400">Edukasi hingga pantai</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center text-xl flex-shrink-0">
+                            🤖
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">Mangrove AI</h4>
+                            <p class="text-[11px] text-gray-400">Tanya jawab ekosistem</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center text-xl flex-shrink-0">
+                            🚨
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">Respons Darurat</h4>
+                            <p class="text-[11px] text-gray-400">Bantuan cepat ranger</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section: Pilihan Rute -->
+                <div class="mb-6 flex flex-col md:flex-row md:items-end justify-between gap-2">
+                    <div>
+                        <div class="flex items-center gap-2 text-emerald-700 text-xs font-bold uppercase tracking-wider mb-1">
+                            <span>🗺️</span>
+                            <span>Jalur Eksplorasi</span>
+                        </div>
+                        <h3 class="text-xl md:text-2xl font-bold text-gray-900">Pilihan Rute Wisata Terbaik</h3>
+                    </div>
+                    <p class="text-xs text-gray-500 max-w-sm">
+                        Pilih jalur sesuai durasi dan minat Anda: mulai dari edukasi ramah keluarga hingga observasi riset.
+                    </p>
+                </div>
+
+                <!-- Container Rute Dashboard (Cards) -->
+                <div id="container-rute" class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    <!-- Kartu diisi oleh JavaScript -->
+                </div>
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="bg-white border-t border-gray-100 py-6 px-4 text-center text-xs text-gray-400">
+            <div class="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+                <p>&copy; 2026 <strong>Mangrove Explorer</strong> — Ekowisata & Konservasi Paghet Seghagha, Bengkalis</p>
+                <div class="flex items-center gap-4 text-gray-500">
+                    <button class="hover:text-emerald-700 transition flex items-center gap-1">
+                        <span>💬</span> Tanya AI
+                    </button>
+                    <span>•</span>
+                    <button class="hover:text-emerald-700 transition flex items-center gap-1">
+                        <span>•</span> Ekowisata
+                    </button>
+                    <span>•</span>
+                    <button class="hover:text-emerald-700 transition">
+                        Scan Gerbang
+                    </button>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <!-- SCREEN 2: REGISTRASI PENGUNJUNG -->
+    <div id="screen-register" class="screen fixed inset-0 bg-slate-50 z-[100] flex-col md:flex-row overflow-y-auto no-scrollbar">
+        <!-- Banner Sisi Kiri / Atas -->
+        <div id="register-banner" class="hero-banner w-full md:w-5/12 min-h-[35vh] md:min-h-full flex flex-col justify-end p-6 md:p-12 relative flex-shrink-0 text-white">
+            <button onclick="showScreen('screen-dashboard')" 
+                    class="absolute top-6 left-6 w-10 h-10 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white hover:bg-black/60 transition shadow">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+            </button>
+            <div class="relative z-10 max-w-sm">
+                <span class="text-xs font-bold text-emerald-300 uppercase tracking-wider mb-2 block">Pendaftaran Wisatawan</span>
+                <h2 class="text-2xl md:text-4xl font-extrabold leading-tight mb-3">Selamat Datang di Kawasan Mangrove</h2>
+                <p class="text-xs md:text-sm text-emerald-100/90 leading-relaxed mb-4">
+                    Data kunjungan singkat ini membantu tim konservasi memantau daya dukung ekosistem dan menjaga keselamatan Anda.
+                </p>
+                <div class="flex items-center gap-2 text-[11px] text-emerald-200/80">
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+                    <span>Data tersimpan aman & terlindungi</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Formulir Sisi Kanan -->
+        <div class="w-full md:w-7/12 flex-1 flex flex-col justify-center items-center p-6 md:p-12 bg-white">
+            <div class="max-w-md w-full">
+                <div class="mb-6">
+                    <h3 class="text-2xl font-bold text-gray-900">Formulir Kunjungan</h3>
+                    <p class="text-xs text-gray-500 mt-1">Lengkapi data berikut sebelum masuk ke area titian kayu.</p>
+                </div>
+
+                <form id="reg-form" onsubmit="event.preventDefault(); window.app.registerFromForm();" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Nama Lengkap</label>
+                        <div class="relative">
+                            <input type="text" id="reg-name" placeholder="Contoh: Rina Maharani"
+                                   class="form-input w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm">
+                        </div>
+                        <p id="err-name" class="error-text">Nama lengkap wajib diisi.</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Kota / Asal</label>
+                            <input type="text" id="reg-origin" placeholder="Dumai, Pekanbaru, dll."
+                                   class="form-input w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm">
+                            <p id="err-origin" class="error-text">Kota asal wajib diisi.</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Instansi / Rombongan</label>
+                            <input type="text" id="reg-org" placeholder="Keluarga, Kampus, atau Pribadi"
+                                   class="form-input w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm">
+                            <p id="err-org" class="error-text">Instansi wajib diisi.</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Tujuan Kunjungan</label>
+                        <select id="reg-purpose"
+                                class="form-input w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-700 appearance-none cursor-pointer">
+                            <option value="" disabled selected>Pilih tujuan utama Anda</option>
+                            <option value="1">🌴 Rekreasi / Liburan Keluarga</option>
+                            <option value="2">🎓 Edukasi Sekolah / Studi Lapangan</option>
+                            <option value="3">🔬 Penelitian / Riset Ilmiah</option>
+                            <option value="4">🌿 Konservasi & Penanaman Bibit</option>
+                            <option value="5">🎣 Memancing / Spot Mancing Muara</option>
+                        </select>
+                        <p id="err-purpose" class="error-text">Tujuan kedatangan wajib dipilih.</p>
+                    </div>
+
+                    <!-- Jumlah Orang dalam Regu / Rombongan -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+                                Total Pengunjung (Termasuk Anda)
+                            </label>
+                            <span class="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
+                                👥 Regu / Rombongan
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="number" id="reg-party-size" min="1" max="50" value="1"
+                                   class="form-input w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-800"
+                                   placeholder="Contoh: 1 jika sendiri, atau 4 jika berempat"
+                                   oninput="updateAnggotaReguInputs()">
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-1">
+                            Isi <strong>1</strong> jika datang sendiri. Jika berombongan, masukkan total seluruh orang.
+                        </p>
+                    </div>
+
+                    <!-- Wadah Dinamis Pengisian Nama Anggota Regu -->
+                    <div id="container-anggota-regu" class="hidden space-y-3 p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200/80 transition-all">
+                        <div class="flex items-start gap-2.5 pb-2.5 border-b border-emerald-200/60">
+                            <span class="text-xl">👥</span>
+                            <div>
+                                <h4 class="text-xs font-bold text-emerald-950 leading-tight">Data Anggota Rombongan</h4>
+                                <p class="text-[11px] text-emerald-800/90 mt-1 leading-relaxed">
+                                    <em>Disclaimer:</em> Nama Anda (pemegang HP/pemandu) sudah terdaftar di atas. Silakan isi nama lengkap <strong><span id="label-jumlah-anggota"></span> orang</strong> anggota lainnya:
+                                </p>
+                            </div>
+                        </div>
+                        <div id="list-input-anggota" class="space-y-2.5 pt-1">
+                            <!-- Input anggota rombongan akan diinjeksi secara dinamis -->
+                        </div>
+                    </div>
+
+                    <button type="submit"
+                            class="w-full mt-2 py-3.5 px-6 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-700/20 transition-all flex items-center justify-center gap-2 active:scale-95">
+                        <span>Lanjutkan & Scan Gerbang</span>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                    </button>
+                    <div class="text-center pt-2">
+                        <button type="button" onclick="showScreen('screen-dashboard')" class="text-xs text-gray-400 hover:text-gray-700 transition">
+                            &larr; Batalkan dan kembali ke Beranda
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCREEN 3: CHECK-IN / SCAN QR GERBANG (REAL CAMERA SCANNER) -->
+    <div id="screen-scan" class="screen fixed inset-0 bg-slate-950 z-[100] flex-col">
+        <!-- Live Camera Viewport -->
+        <div id="scanner-viewport" class="absolute inset-0 w-full h-full overflow-hidden bg-slate-950">
+            <!-- HTML5 QR Video element injects here -->
+            <div id="qr-reader" class="w-full h-full"></div>
+            <!-- Fallback background when camera is initializing or off -->
+            <img id="scanner-bg-fallback" src="/app/img/latar1.jpg" class="absolute inset-0 w-full h-full object-cover opacity-25 filter blur-sm transition-opacity duration-500 pointer-events-none">
+        </div>
+
+        <!-- Top Bar -->
+        <div class="absolute top-0 left-0 right-0 p-5 z-30 flex justify-between items-center bg-gradient-to-b from-black/85 via-black/40 to-transparent">
+            <button onclick="showScreen('screen-dashboard')" class="text-white bg-white/10 hover:bg-white/20 p-2.5 rounded-full backdrop-blur-md transition shadow-md active:scale-95" title="Kembali ke Beranda">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <div class="text-center">
+                <span class="text-[11px] font-bold text-emerald-400 uppercase tracking-widest block">Check-in Pengunjung</span>
+                <h3 class="text-white text-sm font-semibold">Scan QR Gerbang Masuk</h3>
+            </div>
+            <!-- Quick Actions: Flip Camera & Torch -->
+            <div class="flex items-center gap-2">
+                <button id="btn-flip-camera" onclick="window.qrScanner.switchCamera()" class="hidden text-white bg-white/10 hover:bg-white/20 p-2.5 rounded-full backdrop-blur-md transition shadow-md active:scale-95" title="Ganti Kamera Depan/Belakang">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                </button>
+                <button id="btn-torch-toggle" onclick="window.qrScanner.toggleTorch()" class="hidden text-white bg-white/10 hover:bg-white/20 p-2.5 rounded-full backdrop-blur-md transition shadow-md active:scale-95" title="Senter">
+                    <svg class="w-5 h-5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                </button>
+                <div class="w-2"></div>
+            </div>
+        </div>
+
+        <!-- Viewfinder Overlay Area (Presisi di Tengah Layar & Sinkron Penuh dengan Kamera) -->
+        <div class="absolute inset-0 flex flex-col justify-center items-center pointer-events-none z-20 px-6">
+            <!-- Dynamic Status Badge -->
+            <div id="scanner-status-badge" class="mb-5 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-emerald-500/30 text-emerald-300 text-xs font-medium backdrop-blur-md shadow-lg transition-all">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                <span id="scanner-status-text">Mengaktifkan sensor kamera...</span>
+            </div>
+
+            <!-- Viewfinder Box -->
+            <div id="scanner-box" class="relative w-72 h-72 border-2 border-white/20 rounded-3xl flex justify-center items-center backdrop-blur-[1px] shadow-2xl transition-all duration-300">
+                <!-- Corner Brackets -->
+                <div class="scanner-bracket absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-2xl"></div>
+                <div class="scanner-bracket absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-2xl"></div>
+                <div class="scanner-bracket absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-2xl"></div>
+                <div class="scanner-bracket absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-2xl"></div>
+
+                <!-- Laser scanning line -->
+                <div id="scanner-laser" class="w-full h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_15px_#34d399] animate-[scan_2s_ease-in-out_infinite]"></div>
+
+                <!-- Success Icon Indicator (hidden by default) -->
+                <div id="scanner-success-indicator" class="hidden flex flex-col items-center justify-center text-center p-4 bg-emerald-950/90 rounded-2xl border border-emerald-400 text-emerald-200">
+                    <svg class="w-12 h-12 text-emerald-400 mb-2 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+                    <p class="text-xs font-bold text-white">QR Berhasil Terdeteksi!</p>
+                    <p id="scanned-code-display" class="text-[11px] text-emerald-300 font-mono mt-1"></p>
+                </div>
+
+                <!-- Error Box (if camera fails/denied) -->
+                <div id="scanner-error-indicator" class="hidden flex flex-col items-center justify-center text-center p-5 bg-slate-900/90 rounded-2xl border border-rose-500/40 text-slate-200 pointer-events-auto">
+                    <svg class="w-10 h-10 text-rose-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    <p class="text-xs font-bold text-white mb-1">Kamera Tidak Aktif</p>
+                    <p id="scanner-error-text" class="text-[11px] text-gray-400 mb-3">Izinkan akses kamera di browser Anda.</p>
+                    <button onclick="window.qrScanner.start()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow">Coba Lagi</button>
+                </div>
+            </div>
+
+            <p class="text-emerald-100/90 text-xs mt-6 text-center max-w-xs drop-shadow-md">
+                Arahkan kamera ke layar <strong>Dashboard Admin</strong> di loket gerbang untuk scan QR Code tiket masuk Anda.
+            </p>
+        </div>
+
+        <!-- Bottom Controls (Tepat di Bagian Bawah Layar) -->
+        <div class="absolute bottom-0 left-0 right-0 p-6 pb-8 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent flex flex-col items-center gap-3 z-30 pointer-events-auto">
+            <!-- Manual / Simulation Input Trigger -->
+            <button onclick="window.qrScanner.promptManualInput()"
+                    class="w-full max-w-md py-3.5 px-4 bg-white/10 hover:bg-white/20 text-white font-medium rounded-2xl border border-white/15 backdrop-blur-md transition-all flex items-center justify-center gap-2 active:scale-95 text-xs shadow-lg">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                <span>Input Kode Tiket Manual (dari Layar Admin)</span>
+            </button>
+            <button onclick="showScreen('screen-dashboard')" class="text-xs text-gray-400 hover:text-white transition py-1">
+                Kembali ke Beranda
+            </button>
+        </div>
+    </div>
+
+    <!-- SCREEN 4: PEMILIHAN RUTE (Setelah Scan) -->
+    <div id="screen-routes" class="screen fixed inset-0 bg-slate-50 z-[100] flex-col overflow-y-auto">
+        <!-- Header -->
+        <div class="bg-white/95 backdrop-blur-md px-6 py-4 border-b border-gray-100 flex items-center justify-between sticky top-0 z-20 shadow-sm">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl overflow-hidden border border-emerald-500/20 bg-emerald-50 flex items-center justify-center">
+                    <img src="/app/img/logo_mangrove.jpg" alt="Logo" class="w-full h-full object-cover">
+                </div>
+                <div>
+                    <h1 class="text-sm font-bold text-gray-900">Check-in Berhasil! 🎉</h1>
+                    <p class="text-[11px] text-emerald-700 font-medium">Langkah Terakhir: Pilih Rute Anda</p>
+                </div>
+            </div>
+            <button onclick="showScreen('screen-dashboard')" class="text-xs text-gray-500 hover:text-gray-800">
+                Tutup
+            </button>
+        </div>
+
+        <div class="flex-grow px-4 py-8 flex flex-col items-center max-w-5xl mx-auto w-full">
+            <div class="text-center max-w-md mb-6">
+                <span class="inline-block px-3 py-1 bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded-full mb-2">Pilih Jalur Petualangan</span>
+                <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900 mb-2">Mau Menjelajah Jalur Mana?</h2>
+                <p class="text-xs text-gray-500">Pilih tujuan kunjungan sesi ini dan rute titian kayu yang akan Anda lalui.</p>
+            </div>
+
+            <!-- Pilihan Tujuan Kunjungan Khusus Sesi Ini (Agar Sesi 1 & Sesi 2 Bisa Berbeda Tujuan) -->
+            <div class="w-full max-w-2xl mb-6 bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm">
+                <label for="route-session-purpose" class="block text-xs font-bold text-emerald-950 uppercase tracking-wider mb-1.5">
+                    🎯 Tujuan Kunjungan Sesi Ini
+                </label>
+                <select id="route-session-purpose"
+                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-gray-200 rounded-xl text-sm text-gray-800 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="1">🌴 Rekreasi / Liburan Keluarga</option>
+                    <option value="2">🎓 Edukasi Sekolah / Studi Lapangan</option>
+                    <option value="3">🔬 Penelitian / Riset Ilmiah</option>
+                    <option value="4">🌿 Konservasi & Penanaman Bibit</option>
+                    <option value="5">🎣 Memancing / Spot Mancing Muara</option>
+                </select>
+                <p class="text-[11px] text-gray-400 mt-1.5">Ubah pilihan di atas jika tujuan tracking Anda kali ini berbeda dari sesi sebelumnya.</p>
+            </div>
+
+            <!-- Kartu Pemilihan Rute -->
+            <div id="container-rute-pemilihan" class="grid grid-cols-1 md:grid-cols-3 gap-5 w-full mb-8">
+                <!-- Kartu diisi oleh JavaScript -->
+            </div>
+
+            <!-- Start Exploration CTA -->
+            <div class="w-full max-w-md sticky bottom-6 z-20">
+                <button onclick="mulaiRuteSetelahScan()"
+                        class="w-full py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-2xl shadow-xl shadow-emerald-700/30 transition-all flex items-center justify-center gap-2 active:scale-95 text-base">
+                    <span>🧭 Mulai Navigasi Sekarang</span>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCREEN 5: NAVIGASI PETA LIVE -->
+    <div id="screen-navigation" class="screen fixed inset-0 bg-slate-950 z-[100] flex-col">
+        <!-- Container Peta Penuh -->
+        <div id="map-container" class="absolute inset-0 z-0"></div>
+
+        <!-- Panel Petunjuk Arah Turn-by-Turn (Atas) -->
+        <div id="nav-instruction-panel" class="hidden absolute top-5 left-1/2 -translate-x-1/2 z-30 w-11/12 max-w-md">
+            <div class="glass-dark text-white p-4 rounded-3xl shadow-2xl flex items-center gap-4 border border-emerald-400/30">
+                <div class="w-12 h-12 bg-white/15 rounded-2xl flex items-center justify-center flex-shrink-0 text-emerald-300">
+                    <svg id="nav-icon" class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path id="nav-icon-path" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"></path>
+                    </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p id="nav-distance" class="text-2xl font-extrabold leading-tight text-white tracking-tight">20 meter</p>
+                    <p id="nav-instruction" class="text-xs text-emerald-200 truncate font-medium">Lurus mengikuti jalur titian</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tombol Kembali Melayang (Kiri Atas) -->
+        <div class="absolute top-5 left-5 z-20">
+            <button onclick="showScreen('screen-dashboard')" class="w-11 h-11 bg-black/50 hover:bg-black/70 backdrop-blur-md text-white rounded-2xl flex items-center justify-center shadow-lg transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+            </button>
+        </div>
+
+        <!-- Tombol Cepat Peta (Kanan Atas) -->
+        <div class="absolute top-5 right-5 z-20 flex flex-col gap-2.5">
+            <button onclick="bukaKameraPintarPoi()" class="w-11 h-11 bg-teal-600/95 hover:bg-teal-500 text-white rounded-2xl flex items-center justify-center shadow-lg backdrop-blur-md transition active:scale-95 border border-white/20" title="Kamera Pintar: Scan QR POI">
+                <span class="text-lg">📷</span>
+            </button>
+            <button onclick="bukaChatbot()" class="w-11 h-11 bg-emerald-600/95 hover:bg-emerald-500 text-white rounded-2xl flex items-center justify-center shadow-lg backdrop-blur-md transition active:scale-95 border border-white/20" title="Tanya AI">
+                <span class="text-lg">🤖</span>
+            </button>
+            <button onclick="window.triggerSosLangsung && window.triggerSosLangsung()" class="w-11 h-11 bg-red-600/95 hover:bg-red-500 text-white rounded-2xl flex items-center justify-center shadow-lg backdrop-blur-md pulse-emergency transition active:scale-95 border border-white/20" title="SOS Darurat">
+                <span class="text-lg">🚨</span>
+            </button>
+        </div>
+
+        <!-- Bottom Sheet Navigasi -->
+        <div class="absolute bottom-0 left-0 right-0 z-20 bg-white/95 backdrop-blur-lg rounded-t-[32px] shadow-2xl border-t border-gray-100 p-6 transition-transform">
+            <div class="w-10 h-1 bg-gray-300 rounded-full mx-auto mb-4"></div>
+
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">Sesi Navigasi Aktif</span>
+                    <div class="flex items-center gap-4 text-xs text-gray-500 mt-2">
+                        <span class="flex items-center gap-1.5 font-bold text-gray-800 text-sm">
+                            <span class="text-emerald-600">📏</span>
+                            <span id="total-distance">0.0 km</span>
+                        </span>
+                        <span class="flex items-center gap-1.5 font-bold text-gray-800 text-sm">
+                            <span class="text-blue-600">⏱️</span>
+                            <span id="total-time" class="text-emerald-700">0 mnt</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <span id="nav-gps-badge" class="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-3 py-1 rounded-full">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        GPS Terhubung
+                    </span>
+                </div>
+            </div>
+
+            <!-- Action Buttons Grid (Kamera Pintar POI, Tanya AI, SOS) -->
+            <div class="grid grid-cols-3 gap-2 mb-3">
+                <button onclick="bukaKameraPintarPoi()"
+                        class="py-3 px-2 bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 text-white rounded-xl text-xs font-bold flex flex-col items-center justify-center gap-1 shadow-md transition active:scale-95">
+                    <span class="text-base">📷</span>
+                    <span class="text-[11px] leading-tight text-center">Scan POI</span>
+                </button>
+                <button onclick="bukaChatbot()"
+                        class="py-3 px-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1 transition shadow active:scale-95">
+                    <span class="text-base">🤖</span>
+                    <span class="text-[11px] leading-tight text-center">Tanya AI</span>
+                </button>
+                <button onclick="window.triggerSosLangsung && window.triggerSosLangsung()"
+                        class="py-3 px-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white rounded-xl text-xs font-bold flex flex-col items-center justify-center gap-1 shadow-md shadow-red-200 transition active:scale-95">
+                    <span class="text-base">🚨</span>
+                    <span class="text-[11px] leading-tight text-center">SOS</span>
+                </button>
+            </div>
+
+            <button onclick="bukaModalCheckout()"
+                    class="w-full py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                <span>🏁 Selesaikan Kunjungan (Check-out)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- SCREEN 6: DETAIL RUTE -->
+    <div id="screen-route-detail" class="screen fixed inset-0 bg-slate-50 z-[100] flex-col overflow-y-auto">
+        <div class="bg-white px-6 py-4 border-b border-gray-100 flex items-center gap-3 sticky top-0 z-20 shadow-sm">
+            <button onclick="showScreen('screen-dashboard')" class="p-2 hover:bg-gray-100 rounded-full transition">
+                <svg class="w-5 h-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+            </button>
+            <h1 class="text-sm font-bold text-gray-900">Informasi Rute</h1>
+        </div>
+        
+        <div class="flex-grow p-4 md:p-8 flex justify-center items-start">
+            <div class="max-w-3xl w-full bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="relative h-64 md:h-80 w-full overflow-hidden">
+                    <div id="detail-route-slider" class="w-full h-full overflow-hidden relative">
+                        <img id="detail-route-img" src="/app/img/latar_jalur2.jpeg" alt="Gambar Rute" class="w-full h-full object-cover">
+                    </div>
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none"></div>
+                    <div class="absolute bottom-6 left-6 right-6 pointer-events-none">
+                        <span id="detail-route-badge" class="bg-emerald-500 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider mb-2 inline-block shadow">Rute Edukasi</span>
+                        <h2 id="detail-route-title" class="text-2xl md:text-3xl font-extrabold text-white leading-tight">Rute Edukasi Singkat</h2>
+                    </div>
+                </div>
+
+                <div class="p-6 md:p-8">
+                    <div class="grid grid-cols-3 gap-3 p-4 bg-slate-50 rounded-2xl mb-6 text-center border border-gray-100">
+                        <div>
+                            <p class="text-[10px] text-gray-400 font-medium">Panjang Jalur</p>
+                            <p id="detail-route-distance" class="text-sm font-bold text-gray-800 mt-0.5">±500 meter</p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] text-gray-400 font-medium">Estimasi Waktu</p>
+                            <p id="detail-route-estimation" class="text-sm font-bold text-emerald-700 mt-0.5">±40 menit</p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] text-gray-400 font-medium">Tingkat Medan</p>
+                            <p id="detail-route-difficulty" class="text-sm font-bold text-gray-800 mt-0.5">Mudah</p>
+                        </div>
+                    </div>
+
+                    <h4 class="font-bold text-sm text-gray-800 mb-2">Deskripsi Jalur</h4>
+                    <p id="detail-route-description" class="text-xs md:text-sm text-gray-600 leading-relaxed mb-8">
+                        Jelajah santai mengenal ekosistem mangrove. Rute ini cocok untuk keluarga dan pemula yang ingin menikmati keindahan hutan bakau tanpa medan yang sulit.
+                    </p>
+
+                    <div class="flex gap-3">
+                        <button onclick="mulaiJelajahRuteDariDetail()"
+                                class="flex-1 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold rounded-xl shadow-lg shadow-emerald-700/20 hover:from-emerald-700 hover:to-teal-700 transition flex items-center justify-center gap-2 text-sm">
+                            <span>Mulai Rute Ini &rarr;</span>
+                        </button>
+                        <button onclick="showScreen('screen-dashboard')"
+                                class="px-5 py-3.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl text-xs transition">
+                            Tutup
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL CHATBOT AI MANGROVE -->
+    <div id="chatbot-panel" class="fixed inset-0 bg-black/60 z-[200] hidden flex-col justify-end backdrop-blur-sm">
+        <div class="bg-white w-full max-w-xl mx-auto h-[85vh] rounded-t-[32px] flex flex-col overflow-hidden shadow-2xl">
+            <!-- Header Chatbot -->
+            <div class="bg-slate-900 text-white p-4 px-6 flex justify-between items-center border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 bg-emerald-500 rounded-xl flex items-center justify-center text-lg shadow-sm">
+                        🤖
+                    </div>
+                    <div>
+                        <h2 class="font-bold text-sm">Mangrove AI Guide</h2>
+                        <p class="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Asisten Pintar Hutan Bakau
+                        </p>
+                    </div>
+                </div>
+                <button onclick="tutupChatbot()" class="text-gray-400 hover:text-white p-2 rounded-lg transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+
+            <!-- Banner Panduan Topik AI Edukasi -->
+            <div class="px-4 py-2 bg-emerald-50/80 border-b border-emerald-100/60 flex items-center justify-between">
+                <span class="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
+                    <span>💡</span> Pilih Topik Informasi (Geser Horizontal):
+                </span>
+                <span class="text-[10px] text-emerald-700 font-medium">7 Topik</span>
+            </div>
+
+            <!-- 7 Tombol Pilihan Topik Horisontal -->
+            <div class="p-2.5 bg-slate-50 border-b border-gray-100 flex gap-2 overflow-x-auto no-scrollbar text-xs">
+                <button onclick="pilihTopikAI(1)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>📜</span> 1. Profil & Sejarah
+                </button>
+                <button onclick="pilihTopikAI(2)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>📊</span> 2. Data Kawasan
+                </button>
+                <button onclick="pilihTopikAI(3)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>🛡️</span> 3. Mengapa Penting
+                </button>
+                <button onclick="pilihTopikAI(4)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>🌿</span> 4. Adaptasi Tumbuhan
+                </button>
+                <button onclick="pilihTopikAI(5)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>🌳</span> 5. Jenis Mangrove Kunci
+                </button>
+                <button onclick="pilihTopikAI(6)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>🦀</span> 6. Fauna & Biota
+                </button>
+                <button onclick="pilihTopikAI(7)" class="px-3.5 py-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-900 font-semibold rounded-full whitespace-nowrap transition shadow-sm flex items-center gap-1.5">
+                    <span>♻️</span> 7. Konservasi & Pengelolaan
+                </button>
+            </div>
+
+            <!-- Area Chat Messages -->
+            <div id="chat-messages" class="flex-grow p-4 md:p-6 overflow-y-auto bg-slate-50 flex flex-col gap-3.5">
+                <!-- Pesan Pembuka AI -->
+                <div class="flex gap-2.5 max-w-[85%]">
+                    <div class="w-8 h-8 bg-emerald-700 text-white rounded-full flex items-center justify-center flex-shrink-0 text-sm font-bold shadow-sm">AI</div>
+                    <div class="bg-white border border-gray-200/80 p-3.5 rounded-2xl rounded-tl-none text-xs md:text-sm text-gray-700 shadow-sm leading-relaxed">
+                        Halo! Saya asisten AI <strong>Mangrove Explorer</strong>. Silakan tanyakan apa saja seputar jalur rute, satwa, jenis tanaman bakau, atau tips keselamatan di kawasan ini! 🌿
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Chat -->
+            <div class="p-3.5 bg-white border-t border-gray-100 flex gap-2">
+                <input type="text" id="chat-input" placeholder="Tanyakan seputar mangrove..."
+                       class="flex-grow px-4 py-3 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-gray-50 text-xs md:text-sm"
+                       onkeypress="if(event.key === 'Enter') kirimPesanAI()">
+                <button onclick="kirimPesanAI()"
+                        class="bg-emerald-600 hover:bg-emerald-700 text-white w-12 h-12 rounded-2xl flex items-center justify-center transition shadow-md flex-shrink-0">
+                    <svg class="w-5 h-5 transform rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    
+    <!-- MODAL KHUSUS: KAMERA PINTAR SCAN POI EDUKASI -->
+    <div id="modal-kamera-pintar" class="hidden fixed inset-0 z-[120] bg-slate-950 flex-col">
+        <!-- Header Kamera Pintar -->
+        <div class="p-4 bg-slate-900/90 backdrop-blur-md border-b border-teal-500/30 flex justify-between items-center text-white z-20">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center text-lg">📷</div>
+                <div>
+                    <h3 class="text-sm font-bold text-white leading-tight">Kamera Pintar: Scan POI</h3>
+                    <p class="text-[10px] text-teal-300">Pindai QR Code tiang edukasi untuk melihat materi</p>
+                </div>
+            </div>
+            <button onclick="tutupKameraPintarPoi()" class="w-9 h-9 bg-white/10 hover:bg-white/20 rounded-full flex items-center justify-center text-white transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+
+        <!-- Viewport Scanner Kamera Pintar (Full Viewport dengan Satu Frame Presisi) -->
+        <div class="flex-grow relative w-full h-full overflow-hidden bg-black flex items-center justify-center">
+            <!-- Feed Kamera Full Screen -->
+            <div id="poi-qr-reader" class="absolute inset-0 w-full h-full"></div>
+
+            <!-- Fallback Gambar Halus saat Kamera Loading -->
+            <img id="poi-scanner-bg-fallback" src="/app/img/latar1.jpg" class="absolute inset-0 w-full h-full object-cover opacity-25 filter blur-sm pointer-events-none transition-opacity">
+
+            <!-- Satu-Satunya Viewfinder Frame di Tengah Layar -->
+            <div class="relative w-72 h-72 border-2 border-teal-400/60 rounded-3xl flex justify-center items-center pointer-events-none z-10 shadow-[0_0_50px_rgba(20,184,166,0.35)]">
+                <div class="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-teal-400 rounded-tl-2xl"></div>
+                <div class="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-teal-400 rounded-tr-2xl"></div>
+                <div class="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-teal-400 rounded-bl-2xl"></div>
+                <div class="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-teal-400 rounded-br-2xl"></div>
+                <div class="w-full h-0.5 bg-gradient-to-r from-transparent via-teal-400 to-transparent shadow-[0_0_15px_#2dd4bf] animate-[scan_2s_ease-in-out_infinite]"></div>
+            </div>
+
+            <!-- Indikator Status Melayang -->
+            <div class="absolute bottom-6 z-20 px-4 py-2 bg-slate-900/85 backdrop-blur-md rounded-full border border-teal-500/30 text-teal-200 text-xs font-medium text-center shadow-lg">
+                Arahkan kamera ke QR Code tiang edukasi mangrove
+            </div>
+        </div>
+
+        <!-- Kontrol Bawah & Input Manual -->
+        <div class="p-4 bg-slate-900 border-t border-gray-800 flex flex-col items-center gap-2 z-20">
+            <button onclick="promptManualPoiCode()" class="w-full max-w-sm py-2.5 px-4 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl border border-white/10 flex items-center justify-center gap-2 transition">
+                <span>⌨️</span> Masukkan Kode POI Manual (Contoh: POI-01)
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL POPUP HASIL SCAN POI (DETAIL KONTEN EDUKASI MULTIMEDIA) -->
+    <div id="modal-detail-poi-scanned" class="hidden fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[90vh]">
+            <!-- Media / Cover Header -->
+            <div class="relative h-48 w-full bg-slate-900 flex-shrink-0 overflow-hidden">
+                <div id="poi-popup-slider" class="w-full h-full overflow-hidden relative">
+                    <img id="poi-popup-img" src="/app/img/latar_jalur2.jpeg" alt="Foto POI" class="w-full h-full object-cover">
+                </div>
+                <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none"></div>
+                <button onclick="tutupDetailPoiScanned()" class="absolute top-3 right-3 z-20 w-8 h-8 bg-black/50 hover:bg-black/70 text-white rounded-full flex items-center justify-center transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                <div class="absolute bottom-3 left-4 right-4 text-white pointer-events-none z-10">
+                    <span id="poi-popup-badge" class="px-2.5 py-0.5 bg-emerald-500 text-white text-[10px] font-extrabold rounded-full uppercase tracking-wider">
+                        EDUKASI
+                    </span>
+                    <h3 id="poi-popup-title" class="text-base font-extrabold mt-1 text-white leading-tight">Nama Titik POI</h3>
+                    <p id="poi-popup-code" class="text-[11px] text-emerald-300 font-mono">KODE: POI-01</p>
+                </div>
+            </div>
+
+            <!-- Body Detail Edukasi -->
+            <div class="p-5 overflow-y-auto space-y-4 text-xs md:text-sm text-gray-700 leading-relaxed flex-grow">
+                <!-- Video Container jika tersedia -->
+                <div id="poi-popup-video-container" class="hidden">
+                    <p class="font-bold text-gray-900 mb-1 flex items-center gap-1.5">
+                        <span>🎬</span> Video Eksplorasi:
+                    </p>
+                    <div id="poi-popup-video-wrapper" class="aspect-video w-full rounded-2xl overflow-hidden bg-black shadow"></div>
+                </div>
+
+                <div>
+                    <h4 class="font-bold text-gray-900 mb-1 flex items-center gap-1.5">
+                        <span>📖</span> Penjelasan Ekosistem:
+                    </h4>
+                    <p id="poi-popup-description" class="text-gray-600 whitespace-pre-line leading-relaxed"></p>
+                </div>
+            </div>
+
+            <!-- Footer Modal -->
+            <div class="p-4 bg-gray-50 border-t border-gray-100 flex items-center gap-2">
+                <button onclick="tutupDetailPoiScanned()" class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition shadow-md">
+                    Mengerti & Lanjutkan Jelajah
+                </button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- SCRIPT LOGIC -->
+    <script type="module">
+        // =======================================================
+        // LOGIKA DINAMIS JUMLAH ANGGOTA REGU / ROMBONGAN
+        // =======================================================
+        window.updateAnggotaReguInputs = function() {
+            const partyInput = document.getElementById('reg-party-size');
+            const container = document.getElementById('container-anggota-regu');
+            const list = document.getElementById('list-input-anggota');
+            const labelJumlah = document.getElementById('label-jumlah-anggota');
+
+            if (!partyInput || !container || !list) return;
+
+            let total = parseInt(partyInput.value);
+            if (isNaN(total) || total < 1) {
+                total = 1;
+            }
+
+            // Jika hanya 1 orang (sendiri), tidak perlu menampilkan kolom anggota
+            if (total <= 1) {
+                container.classList.add('hidden');
+                list.innerHTML = '';
+                return;
+            }
+
+            // Jika lebih dari 1 orang, tampilkan kolom anggota
+            container.classList.remove('hidden');
+
+            // Disclaimer: Jumlah kolom berkurang 1 karena sudah ikut termasuk nama yang melakukan scan
+            const countMembers = total - 1;
+            if (labelJumlah) labelJumlah.textContent = countMembers;
+
+            // Simpan nilai input yang sudah sempat diketik sebelumnya
+            const existingInputs = list.querySelectorAll('.input-nama-anggota');
+            const existingValues = Array.from(existingInputs).map(inp => inp.value);
+
+            let html = '';
+            for (let i = 1; i <= countMembers; i++) {
+                const val = existingValues[i - 1] || '';
+                html += `
+                    <div>
+                        <label class="block text-[11px] font-bold text-emerald-900 mb-1 flex items-center justify-between">
+                            <span>Nama Lengkap Anggota ${i + 1}</span>
+                            <span class="text-[10px] text-emerald-600 font-medium">Anggota ${i}</span>
+                        </label>
+                        <input type="text" class="input-nama-anggota form-input w-full px-3.5 py-2.5 bg-white border border-emerald-300 rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-emerald-500 shadow-xs"
+                               placeholder="Nama lengkap anggota ${i + 1}" value="${val.replace(/"/g, '&quot;')}" required>
+                    </div>
+                `;
+            }
+            list.innerHTML = html;
+        };
+
+        import { App } from '/app/js/api.js';
+        import { initDB } from '/app/js/db.js';
+        import { initMap } from '/app/js/map.js';
+        import { NavigasiTurnByTurn } from '/app/js/navigasi.js'; 
+        import { syncOfflineData } from '/app/js/sync.js';
+        import { QrScanner } from '/app/js/scanner.js';
+
+        window.app = new App();
+        window.qrScanner = new QrScanner();
+        let navEngine = null; 
+
+        window.showScreen = function(id) {
+            // Guard ketat: Layar pemilihan rute hanya boleh dibuka jika pengunjung sudah terdaftar & sudah check-in gerbang
+            if (id === 'screen-routes') {
+                const token = localStorage.getItem('mangrove_token');
+                const hasDailyPass = window.app && window.app.hasActiveDailyPass();
+                const activeVisit = localStorage.getItem('active_visit_uuid');
+
+                if (!token) {
+                    alert('⚠️ Anda harus melakukan Registrasi Pengunjung terlebih dahulu sebelum memilih rute.');
+                    window.showScreen('screen-register');
+                    return;
+                }
+                if (!hasDailyPass && !activeVisit) {
+                    alert('⚠️ Anda belum melakukan Scan QR Gerbang Masuk! Silakan scan QR tiket di loket gerbang terlebih dahulu.');
+                    window.showScreen('screen-scan');
+                    return;
+                }
+            }
+
+            // Jika keluar dari layar scanner, matikan kamera
+            if (window.qrScanner && window.qrScanner.isScanning && id !== 'screen-scan') {
+                window.qrScanner.stop();
+            }
+
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            const target = document.getElementById(id);
+            if (target) {
+                target.classList.add('active');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            // Jika masuk ke layar pemilihan rute, sinkronkan dropdown tujuan kunjungan sesi ini
+            if (id === 'screen-routes') {
+                const purposeSelect = document.getElementById('route-session-purpose');
+                const savedPurpose = localStorage.getItem('mangrove_visit_purpose_id');
+                if (purposeSelect && savedPurpose) {
+                    purposeSelect.value = savedPurpose;
+                }
+            }
+
+            // Jika masuk ke layar scan, nyalakan pemindai kamera secara otomatis
+            if (id === 'screen-scan') {
+                if (window.qrScanner) {
+                    window.qrScanner.start();
+                }
+            }
+        };
+
+        // ==========================================
+        // 🛠️ DATA RUTE DINAMIS & DEFAULT FALLBACK
+        // ==========================================
+        let dataRuteDariApi = {}; 
+        let ruteTerpilih = null;
+
+        const defaultRoutes = [
+            {
+                id: 1,
+                code: 'R-EDUKASI',
+                title: 'Rute Edukasi Singkat',
+                badge: 'Ramah Keluarga',
+                distance: '±500 meter',
+                estimation: '±40 menit',
+                description: 'Jelajah santai mengenal ragam pohon bakau, zona pasang surut, dan fungsi ekosistem mangrove.',
+                image: '/app/img/latar_jalur2.jpeg'
+            },
+            {
+                id: 2,
+                code: 'R-EKSPLORASI',
+                title: 'Rute Eksplorasi Pesisir',
+                badge: 'Paling Populer',
+                distance: '±1.2 km',
+                estimation: '±60 menit',
+                description: 'Menyusuri jembatan kayu estetik hingga ke menara observasi burung dan bibir muara pantai.',
+                image: '/app/img/latar_jalur3.jpeg'
+            },
+            {
+                id: 3,
+                code: 'R-RISET',
+                title: 'Rute Konservasi & Riset',
+                badge: 'Konservasi',
+                distance: '±2.0 km',
+                estimation: '±90 menit',
+                description: 'Jalur khusus untuk pengamatan bibit bakau, biota kepiting bakau, dan area pembibitan alam.',
+                image: '/app/img/latar2.jpg'
+            },
+            {
+                id: 4,
+                code: 'R-MANCING',
+                title: 'Spot Pemancingan & Muara',
+                badge: '🎣 Khusus Pemancing',
+                distance: '±850 meter',
+                estimation: 'Fleksibel (4 - 8 Jam)',
+                description: 'Akses khusus dermaga muara & gazebo pemancingan dengan durasi santai tanpa batas waktu terburu-buru.',
+                image: '/app/img/latar_jalur3.jpeg'
+            }
+        ];
+
+        const activeCarouselTimers = {};
+
+        function clearCarouselGroup(groupKey) {
+            if (Array.isArray(activeCarouselTimers[groupKey])) {
+                activeCarouselTimers[groupKey].forEach(id => clearInterval(id));
+            }
+            activeCarouselTimers[groupKey] = [];
+        }
+
+        function buildSliderMarkup(images, altText, isCard = false) {
+            const list = Array.isArray(images) && images.length > 0 ? images : ['/app/img/latar_jalur2.jpeg'];
+            const imgClass = isCard
+                ? 'w-full min-w-full h-full object-cover flex-shrink-0 group-hover:scale-105 transition-transform duration-500'
+                : 'w-full min-w-full h-full object-cover flex-shrink-0';
+
+            return `
+                <div class="flex w-full h-full transition-transform duration-700 ease-in-out" data-pwa-track>
+                    ${list.map(src => `<img src="${src}" alt="${altText}" class="${imgClass}">`).join('')}
+                </div>
+                ${list.length > 1 ? `
+                    <div class="absolute ${isCard ? 'top-3 right-3' : 'top-4 left-4'} flex items-center gap-1 bg-black/45 backdrop-blur-sm px-2 py-1 rounded-full z-10 pointer-events-none" data-pwa-dots>
+                        ${list.map((_, idx) => `<span class="w-1.5 h-1.5 rounded-full ${idx === 0 ? 'bg-white' : 'bg-white/40'} transition-colors"></span>`).join('')}
+                    </div>
+                ` : ''}
+            `;
+        }
+
+        function startPwaCarousels(rootElement, groupKey) {
+            clearCarouselGroup(groupKey);
+            if (!rootElement) return;
+            const targets = rootElement.hasAttribute('data-pwa-carousel')
+                ? [rootElement]
+                : Array.from(rootElement.querySelectorAll('[data-pwa-carousel]'));
+
+            targets.forEach(box => {
+                const track = box.querySelector('[data-pwa-track]');
+                const slides = track ? track.children : [];
+                if (!track || slides.length <= 1) return;
+
+                const dots = box.querySelectorAll('[data-pwa-dots] span');
+                let idx = 0;
+                const timerId = setInterval(() => {
+                    idx = (idx + 1) % slides.length;
+                    track.style.transform = `translateX(-${idx * 100}%)`;
+                    dots.forEach((d, di) => {
+                        d.classList.toggle('bg-white', di === idx);
+                        d.classList.toggle('bg-white/40', di !== idx);
+                    });
+                }, 3000);
+                activeCarouselTimers[groupKey].push(timerId);
+            });
+        }
+
+        // Rute default langsung ditampilkan agar tampilan tidak kosong
+        defaultRoutes.forEach(r => { dataRuteDariApi[r.id] = r; });
+        renderKartuRute(defaultRoutes, 'container-rute');
+        renderKartuRute(defaultRoutes, 'container-rute-pemilihan');
+
+        const kumpulanRuteGeoJson = {
+            'R-MANCING': { 
+                "type": "Feature", 
+                "geometry": { 
+                    "type": "LineString", 
+                    "coordinates": [ 
+                        [102.08285603259945, 1.4887766292015794], 
+                        [102.0830588735497, 1.4886242513797328], 
+                        [102.08350273170306, 1.4881501308731173], 
+                        [102.08375840489185, 1.4879006813556122], 
+                        [102.08397673387991, 1.4873407665303062], 
+                        [102.08363544947642, 1.4873389814791935], 
+                        [102.08288301787167, 1.4873685858474945], 
+                        [102.08201433702685, 1.4873615010970074], 
+                        [102.08113595238963, 1.4880911003762372] 
+                    ] 
+                } 
+            },
+            'R-EDUKASI': { 
+                "type": "Feature", 
+                "geometry": { 
+                    "type": "LineString", 
+                    "coordinates": [ 
+                        [102.08285603259945, 1.4887766292015794], 
+                        [102.08284970292084, 1.488893135183226], 
+                        [102.08364220113684, 1.4889283866637544], 
+                        [102.08386677323084, 1.4889914682590857], 
+                        [102.08392802016556, 1.489039707124886], 
+                        [102.08389090081118, 1.489151027580407], 
+                        [102.08377954274805, 1.4892827567788471], 
+                        [102.08348815581617, 1.4894886995944208], 
+                        [102.0831039704963, 1.4897057744448625], 
+                        [102.08301488404578, 1.489757723975772], 
+                        [102.0829684848528, 1.4898041074844766], 
+                        [102.08292950953071, 1.4898875977976769], 
+                        [102.08271607323506, 1.4898783211001978], 
+                        [102.0825341883986, 1.4899154279052023], 
+                        [102.0824562377544, 1.4899506793693955] 
+                    ] 
+                } 
+            },
+            'R-EKSPLORASI': { 
+                "type": "Feature", 
+                "geometry": { 
+                    "type": "LineString", 
+                    "coordinates": [ 
+                        [102.08285603259945, 1.4887766292015794], 
+                        [102.0830588735497, 1.4886242513797328], 
+                        [102.08350273170306, 1.4881501308731173], 
+                        [102.08375840489185, 1.4879006813556122], 
+                        [102.08378779955926, 1.4879092277029813], 
+                        [102.08389311306452, 1.4877129549610675], 
+                        [102.08397673387991, 1.4873407665303062], 
+                        [102.08396889131922, 1.4873123213247514], 
+                        [102.08363544947642, 1.4873389814791935], 
+                        [102.08324253790768, 1.487342282145449], 
+                        [102.08308764034845, 1.4873489854086557], 
+                        [102.08288301787167, 1.4873685858474945], 
+                        [102.08262079370003, 1.4873847795664414], 
+                        [102.08233427075895, 1.487367573741358], 
+                        [102.08201433702685, 1.4873615010970074], 
+                        [102.0819384033849, 1.4873432831627724], 
+                        [102.08165998004182, 1.4870568567436575], 
+                        [102.08133295917479, 1.486697558533622], 
+                        [102.08106871010501, 1.48647793114888] 
+                    ] 
+                } 
+            },
+            'R-RISET': { 
+                "type": "Feature", 
+                "geometry": { 
+                    "type": "LineString", 
+                    "coordinates": [ 
+                        [102.08278496922914, 1.4887637701108507], 
+                        [102.08265274158835, 1.4887667889868186], 
+                        [102.0824267654782, 1.4887761735496672], 
+                        [102.08229600778742, 1.4887708109423305], 
+                        [102.08223297587635, 1.4887366243218652], 
+                        [102.08210624150199, 1.4886132843533901], 
+                        [102.08200230590398, 1.488600548160592], 
+                        [102.08193122736402, 1.4885958558774566], 
+                        [102.0818762420779, 1.4886152953303193], 
+                        [102.0817414610755, 1.4887768438744535], 
+                        [102.08159930399677, 1.4887822064838385], 
+                        [102.08143233648588, 1.4887775141991126], 
+                        [102.08141557267976, 1.488779525176767], 
+                        [102.08139143279891, 1.4886829982473921], 
+                        [102.08139009169442, 1.488581779032185], 
+                        [102.08137131623108, 1.4884886037203302], 
+                        [102.0813257186784, 1.4883887251482073], 
+                        [102.08117819718241, 1.4881521000527997], 
+                        [102.08113595238963, 1.4880911003762372], 
+                        [102.08108431986676, 1.4880528917885936], 
+                        [102.08097374172682, 1.4880201929557584], 
+                        [102.08077634426417, 1.4880767703453146], 
+                        [102.08058860961751, 1.4881443872212463], 
+                        [102.08046851465969, 1.4881236881778168], 
+                        [102.08044228702057, 1.4880381321300495], 
+                        [102.08047192721313, 1.4878557926801024], 
+                        [102.0804941587992, 1.4876652184295418], 
+                        [102.08044028133928, 1.4875401879101113], 
+                        [102.08037870710058, 1.487454590087743], 
+                        [102.08026710379444, 1.4873497567993839], 
+                        [102.08016896985282, 1.4872862797599895], 
+                        [102.08003331410755, 1.4872256880366626] 
+                    ] 
+                } 
+            }
+        };
+
+        async function ambilDataRute() {
+            // Render rute default segera agar tampilan selalu siap dan tidak pernah kosong
+            defaultRoutes.forEach(r => { dataRuteDariApi[r.id] = r; });
+            renderKartuRute(defaultRoutes, 'container-rute');
+            renderKartuRute(defaultRoutes, 'container-rute-pemilihan');
+
+            try {
+                const response = await fetch(`/api/v1/public/routes?_t=${Date.now()}`, {
+                    cache: 'no-store',
+                    headers: { 'Accept': 'application/json', 'ngrok-skip-browser-warning': 'true' }
+                });
+                if (!response.ok) return;
+                const result = await response.json();
+                
+                if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+                    dataRuteDariApi = {};
+                    result.data.forEach(rute => {
+                        dataRuteDariApi[rute.id] = rute;
+                    });
+                    
+                    renderKartuRute(result.data, 'container-rute'); // Dashboard
+                    renderKartuRute(result.data, 'container-rute-pemilihan'); // Pemilihan
+                }
+            } catch (error) {
+                console.warn("Menggunakan rute bawaan:", error);
+            }
+        }
+
+        function renderKartuRute(routes, containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const isPemilihan = containerId === 'container-rute-pemilihan';
+
+            container.innerHTML = routes.map(rute => {
+                const cardClass = isPemilihan ? 'route-card' : 'hover:-translate-y-1.5 transition-all duration-300';
+
+                const onClickAction = isPemilihan 
+                    ? `pilihRute(this, ${rute.id})` 
+                    : `bukaDetailRute(${rute.id})`;
+
+                const allImages = (Array.isArray(rute.images) && rute.images.length > 0)
+                    ? rute.images
+                    : [rute.image || '/app/img/latar_jalur2.jpeg'];
+
+                return `
+                <div onclick="${onClickAction}" class="${cardClass} bg-white rounded-3xl shadow-sm hover:shadow-xl border border-gray-100 overflow-hidden cursor-pointer flex flex-col group transition-all">
+                    <div class="h-44 w-full overflow-hidden relative flex-shrink-0" data-pwa-carousel>
+                        ${buildSliderMarkup(allImages, rute.title, true)}
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none"></div>
+                        <div class="absolute top-3 left-3 bg-white/90 backdrop-blur-md px-3 py-1 rounded-full text-[10px] font-bold text-emerald-900 shadow-sm pointer-events-none">
+                            ${rute.badge}
+                        </div>
+                        <div class="absolute bottom-3 left-3 right-3 text-white pointer-events-none">
+                            <span class="text-[11px] font-medium text-emerald-200">Durasi: ${rute.estimation || '±40 menit'}</span>
+                        </div>
+                    </div>
+                    <div class="p-5 flex flex-col flex-grow">
+                        <h4 class="text-base font-bold text-gray-900 group-hover:text-emerald-700 transition-colors mb-1.5 leading-snug">${rute.title}</h4>
+                        <p class="text-xs text-gray-500 mb-4 line-clamp-2 leading-relaxed">${rute.description}</p>
+                        
+                        <div class="mt-auto flex justify-between items-center border-t border-gray-100 pt-3.5">
+                            <span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
+                                📏 ${rute.distance}
+                            </span>
+                            <span class="text-xs font-bold text-emerald-800 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                                ${isPemilihan ? 'Pilih Jalur' : 'Detail'} &rarr;
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            `}).join('');
+
+            startPwaCarousels(container, containerId);
+        }
+
+        window.bukaDetailRute = function(routeId) {
+            ruteTerpilih = routeId;
+            const data = dataRuteDariApi[routeId]; 
+            if (!data) return;
+
+            document.getElementById('detail-route-title').textContent = data.title;
+            document.getElementById('detail-route-badge').textContent = data.badge;
+            document.getElementById('detail-route-distance').textContent = data.distance;
+            document.getElementById('detail-route-estimation').textContent = data.estimation || '±40 menit';
+            document.getElementById('detail-route-description').textContent = data.description;
+
+            const detailSlider = document.getElementById('detail-route-slider');
+            const detailImages = (Array.isArray(data.images) && data.images.length > 0)
+                ? data.images
+                : [data.image || '/app/img/latar_jalur2.jpeg'];
+            if (detailSlider) {
+                detailSlider.setAttribute('data-pwa-carousel', '');
+                detailSlider.innerHTML = buildSliderMarkup(detailImages, data.title, false);
+                startPwaCarousels(detailSlider, 'detail-route');
+            }
+
+            showScreen('screen-route-detail');
+        };
+
+        window.handleTombolScanMasuk = function() {
+            if (window.app) window.app.checkAndResetExpiredDay();
+
+            const token = localStorage.getItem('mangrove_token');
+            if (!token) {
+                alert('⚠️ Anda harus melakukan Registrasi Pengunjung terlebih dahulu sebelum Scan QR Gerbang.');
+                showScreen('screen-register');
+                return;
+            }
+
+            if (window.app && window.app.hasActiveDailyPass()) {
+                const info = window.app.getDailyPassInfo();
+                const tanya = confirm(`🎟️ Tiket Kunjungan Harian Anda hari ini masih AKTIF atas nama "${info.userName}" (${info.partySize} Orang).\n\nAnda sudah memiliki akses masuk gerbang. Langsung pilih jalur jelajah?`);
+                if (tanya) {
+                    showScreen('screen-routes');
+                    return;
+                }
+            }
+
+            showScreen('screen-scan');
+        };
+
+        window.handleTombolRegistrasi = function() {
+            if (window.app) window.app.checkAndResetExpiredDay();
+
+            if (window.app && window.app.hasActiveDailyPass()) {
+                const info = window.app.getDailyPassInfo();
+                const tanya = confirm(`🎟️ Anda sudah terdaftar dan check-in hari ini atas nama "${info.userName}" (${info.partySize} Orang).\n\nKlik OK untuk langsung memilih jalur penjelajahan, atau Cancel jika ingin mendaftar rombongan/orang baru.`);
+                if (tanya) {
+                    showScreen('screen-routes');
+                    return;
+                }
+            }
+            showScreen('screen-register');
+        };
+
+        window.mulaiJelajahRuteDariDetail = function() {
+            if (window.app) window.app.checkAndResetExpiredDay();
+
+            const token = localStorage.getItem('mangrove_token');
+            const hasDailyPass = window.app && window.app.hasActiveDailyPass();
+            const activeVisit = localStorage.getItem('active_visit_uuid');
+
+            // 1. Validasi Registrasi Akun
+            if (!token) {
+                alert('⚠️ Anda harus melakukan Registrasi Pengunjung terlebih dahulu sebelum dapat memilih rute.');
+                showScreen('screen-register');
+                return;
+            }
+
+            // 2. Validasi Scan QR Gerbang (Harus benar-benar sudah check-in)
+            if (!hasDailyPass && !activeVisit) {
+                alert('⚠️ Anda belum melakukan Scan QR Gerbang Masuk! Silakan scan QR tiket di loket gerbang terlebih dahulu untuk mengaktifkan sesi tiket Anda.');
+                showScreen('screen-scan');
+                return;
+            }
+
+            // 3. Sudah scan dan memiliki tiket aktif hari ini, arahkan ke pemilihan rute
+            showScreen('screen-routes');
+        };
+
+        window.bukaModalCheckout = function() {
+            const modal = document.getElementById('modal-pilihan-checkout');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            } else {
+                app.checkOut(false);
+            }
+        };
+
+        window.tutupModalCheckout = function() {
+            const modal = document.getElementById('modal-pilihan-checkout');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        };
+
+        window.konfirmasiSelesaiJalur = async function(finishEntireDay = false) {
+            window.tutupModalCheckout();
+            await app.checkOut(finishEntireDay);
+        };
+
+        window.akhiriKunjunganHariIni = async function() {
+            const konfirm = confirm('Apakah Anda yakin ingin keluar dari kawasan ekowisata dan mengakhiri seluruh kunjungan hari ini?');
+            if (konfirm) {
+                await app.checkOut(true);
+            }
+        };
+
+        window.pilihRute = function(element, routeId) {
+            document.querySelectorAll('.route-card').forEach(card => card.classList.remove('selected'));
+            element.classList.add('selected');
+            ruteTerpilih = routeId;
+        };
+
+        window.mulaiRuteSetelahScan = async function() {
+            if (!ruteTerpilih) {
+                alert('Silakan pilih salah satu rute terlebih dahulu.');
+                return;
+            }
+
+            const token = localStorage.getItem('mangrove_token');
+            const hasDailyPass = window.app && window.app.hasActiveDailyPass();
+            const activeVisit = localStorage.getItem('active_visit_uuid');
+
+            if (!token) {
+                alert('⚠️ Anda harus melakukan Registrasi Pengunjung terlebih dahulu.');
+                showScreen('screen-register');
+                return;
+            }
+
+            if (!hasDailyPass && !activeVisit) {
+                alert('⚠️ Anda belum melakukan Scan QR Gerbang Masuk! Silakan scan QR di loket gerbang terlebih dahulu.');
+                showScreen('screen-scan');
+                return;
+            }
+
+            const dataRuteTerpilih = dataRuteDariApi[ruteTerpilih];
+            if (!dataRuteTerpilih) return;
+
+            const kodeRute = dataRuteTerpilih.code; 
+            const dataGeometri = kumpulanRuteGeoJson[kodeRute]; 
+            if (!dataGeometri) {
+                alert(`Maaf, data peta untuk rute ${dataRuteTerpilih.title} belum tersedia.`);
+                return;
+            }
+
+            const sessionPurposeId = document.getElementById('route-session-purpose')?.value || localStorage.getItem('mangrove_visit_purpose_id') || null;
+            if (sessionPurposeId) {
+                localStorage.setItem('mangrove_visit_purpose_id', sessionPurposeId);
+            }
+
+            try {
+                await app.startRoute(kodeRute, sessionPurposeId);
+            } catch (error) {
+                console.error("Start route error:", error);
+                alert('Gagal memulai jelajah rute: ' + error.message);
+                if (error.message.includes('scan') || error.message.includes('gerbang') || error.message.includes('Check-in') || error.message.includes('sesi')) {
+                    showScreen('screen-scan');
+                }
+                return; // PENTING: Jangan masuk peta jika startRoute gagal!
+            }
+            
+            // GPS Tracking pemicu
+            const { startTrackingGPS } = await import('/app/js/map.js');
+            startTrackingGPS(); 
+
+            window.mulaiPemantauanPeringatanAdmin();
+            showScreen('screen-navigation');
+            
+            const mapInstance = await initMap('map-container', dataGeometri);
+            const koordinatRute = dataGeometri.geometry.coordinates;
+            
+            navEngine = new NavigasiTurnByTurn(koordinatRute, mapInstance);
+            navEngine.mulaiNavigasi(); 
+        };
+
+        let sosTrackerInterval = null;
+        let lastSosStatus = null;
+
+        function bunyikanNotifikasiPetugas() {
+            try {
+                if (navigator.vibrate) {
+                    navigator.vibrate([300, 150, 300, 150, 500]);
+                }
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const audioCtx = new AudioCtx();
+                const now = audioCtx.currentTime;
+
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(587.33, now); // D5
+                gain1.gain.setValueAtTime(0.3, now);
+                gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.3);
+
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(880, now + 0.25); // A5
+                gain2.gain.setValueAtTime(0.35, now + 0.25);
+                gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start(now + 0.25);
+                osc2.stop(now + 0.7);
+            } catch (err) {
+                console.warn("Audio/Vibrasi gagal:", err);
+            }
+        }
+
+        function updateSosHudUI(sos) {
+            const hud = document.getElementById('sos-live-hud');
+            const hudBox = document.getElementById('sos-hud-box');
+            const hudIcon = document.getElementById('sos-hud-icon');
+            const hudTitle = document.getElementById('sos-hud-title');
+            const hudBadge = document.getElementById('sos-hud-badge');
+            const hudDesc = document.getElementById('sos-hud-desc');
+            if (!hud || !sos) return;
+
+            hud.classList.remove('hidden');
+
+            if (sos.status === 'open') {
+                hudBox.className = "p-4 rounded-2xl shadow-2xl backdrop-blur-md border flex items-start gap-3.5 bg-red-600/95 text-white border-red-400";
+                hudIcon.className = "w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl flex-shrink-0 animate-bounce";
+                hudIcon.innerHTML = "🚨";
+                hudTitle.innerText = "Panggilan Darurat Dikirim";
+                hudBadge.className = "px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/25 text-white";
+                hudBadge.innerText = "Menunggu Petugas";
+                hudDesc.innerText = "Koordinat GPS Anda telah diterima pos pengawas. Menunggu konfirmasi penugasan ranger...";
+            } else if (sos.status === 'dispatched') {
+                hudBox.className = "p-4 rounded-2xl shadow-2xl backdrop-blur-md border-2 flex items-start gap-3.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white border-amber-300 ring-4 ring-amber-400/40 animate-pulse";
+                hudIcon.className = "w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl flex-shrink-0";
+                hudIcon.innerHTML = "🏃";
+                hudTitle.innerText = "PETUGAS TELAH DIKIRIM!";
+                hudBadge.className = "px-2.5 py-0.5 text-[10px] font-extrabold rounded-full bg-white text-amber-800 uppercase tracking-wide";
+                hudBadge.innerText = "Ranger Menuju Anda";
+                hudDesc.innerHTML = "<strong>Petugas ranger telah dikirim dan sedang menuju koordinat Anda!</strong> Harap tetap berada di titian kayu dan jangan panik.";
+                
+                if (lastSosStatus !== 'dispatched') {
+                    bunyikanNotifikasiPetugas();
+                }
+            } else if (sos.status === 'resolved') {
+                hudBox.className = "p-4 rounded-2xl shadow-2xl backdrop-blur-md border flex items-start gap-3.5 bg-emerald-600 text-white border-emerald-400";
+                hudIcon.className = "w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl flex-shrink-0";
+                hudIcon.innerHTML = "✅";
+                hudTitle.innerText = "Bantuan Selesai Ditangani";
+                hudBadge.className = "px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/25 text-white";
+                hudBadge.innerText = "Terselesaikan";
+                hudDesc.innerText = "Status darurat telah diselesaikan oleh petugas. Terima kasih atas kerja samanya.";
+
+                setTimeout(() => {
+                    hud.classList.add('hidden');
+                    window.stopSosTracker();
+                }, 6000);
+            } else if (sos.status === 'false_alarm') {
+                hud.classList.add('hidden');
+                window.stopSosTracker();
+            }
+
+            lastSosStatus = sos.status;
+        }
+
+        async function pollSosStatus() {
+            try {
+                const sos = await app.checkSosActive();
+                if (sos && (sos.status === 'open' || sos.status === 'dispatched' || sos.status === 'resolved')) {
+                    updateSosHudUI(sos);
+                } else if (!sos) {
+                    const hud = document.getElementById('sos-live-hud');
+                    if (hud) hud.classList.add('hidden');
+                    window.stopSosTracker();
+                }
+            } catch (err) {
+                console.warn("Poll SOS error:", err);
+            }
+        }
+
+        let lastSeenWarningAt = null;
+        let activeVisitSessionWatcherInterval = null;
+
+        window.mulaiPemantauanPeringatanAdmin = function() {
+            if (activeVisitSessionWatcherInterval) clearInterval(activeVisitSessionWatcherInterval);
+            
+            // Cek langsung sekarang
+            periksaStatusKunjunganAktif();
+
+            // Jalankan polling setiap 2.5 detik secara nonstop selama sesi aktif
+            activeVisitSessionWatcherInterval = setInterval(periksaStatusKunjunganAktif, 2500);
+            console.log("📡 Pemantauan peringatan pos pengawas admin aktif.");
+        };
+
+        window.hentikanPemantauanPeringatanAdmin = function() {
+            if (activeVisitSessionWatcherInterval) {
+                clearInterval(activeVisitSessionWatcherInterval);
+                activeVisitSessionWatcherInterval = null;
+            }
+        };
+
+        async function periksaStatusKunjunganAktif() {
+            const activeVisit = localStorage.getItem('active_visit_uuid');
+            const token = localStorage.getItem('mangrove_token');
+            if (!activeVisit || !token) {
+                window.hentikanPemantauanPeringatanAdmin();
+                return;
+            }
+
+            try {
+                const visit = await app.checkCurrentVisit();
+                if (!visit) return;
+
+                // 1. Cek jika admin telah mematikan sesi kunjungan secara paksa (force checkout)
+                if (visit.checkout_warning_message === 'FORCE_CHECKOUT_BY_ADMIN' || visit.status === 'abandoned') {
+                    window.hentikanPemantauanPeringatanAdmin();
+                    alert('ℹ️ Sesi kunjungan Anda telah dinonaktifkan oleh Admin Pos Pengawas. Terima kasih telah menjelajahi Ekowisata Mangrove!');
+                    app.resetSession();
+                    showScreen('screen-dashboard');
+                    return;
+                }
+
+                // 2. Cek jika admin mengirimkan peringatan checkout ke HP ini
+                if (visit.checkout_warning_at && visit.checkout_warning_at !== lastSeenWarningAt) {
+                    lastSeenWarningAt = visit.checkout_warning_at;
+                    const modal = document.getElementById('modal-checkout-warning');
+                    const text = document.getElementById('warning-message-text');
+                    if (modal && text) {
+                        text.textContent = visit.checkout_warning_message || 'Waktu kunjungan Anda telah selesai atau sistem mendeteksi Anda telah berada di luar area. Mohon segera selesaikan sesi kunjungan.';
+                        modal.classList.remove('hidden');
+                        modal.classList.add('flex');
+                        
+                        // Bunyikan nada alert & getaran
+                        try {
+                            if (window.qrScanner && typeof window.qrScanner.playSuccessSound === 'function') {
+                                window.qrScanner.playSuccessSound();
+                            }
+                        } catch(e) {}
+                        if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+                    }
+                }
+            } catch (err) {
+                // Abaikan error jaringan sesaat agar tidak mengganggu navigasi
+            }
+        }
+
+        window.startSosTracker = function() {
+            if (sosTrackerInterval) clearInterval(sosTrackerInterval);
+            pollSosStatus();
+            periksaStatusKunjunganAktif();
+            sosTrackerInterval = setInterval(() => {
+                pollSosStatus();
+                periksaStatusKunjunganAktif();
+            }, 3000);
+        };
+
+        window.stopSosTracker = function() {
+            if (sosTrackerInterval) {
+                clearInterval(sosTrackerInterval);
+                sosTrackerInterval = null;
+            }
+        };
+
+        window.triggerSosLangsung = async function() {
+            if (!confirm("🚨 Apakah Anda yakin ingin mengirim sinyal darurat (SOS) ke tim penjaga hutan?")) {
+                return;
+            }
+
+            try {
+                const res = await app.triggerSos();
+                if (res) {
+                    window.startSosTracker();
+                } else {
+                    alert("Gagal mengirim SOS. Pastikan perangkat Anda terhubung ke jaringan internet.");
+                }
+            } catch (error) {
+                console.error("SOS Error:", error);
+                alert("Terjadi kendala saat mengirimkan SOS.");
+            }
+        };        
+
+        window.updateNavInstruction = function({ distance, instruction, direction }) {
+            const elDist = document.getElementById('nav-distance');
+            const elInstr = document.getElementById('nav-instruction');
+            const elPath = document.getElementById('nav-icon-path');
+            
+            if (elDist) elDist.textContent = distance;
+            if (elInstr) elInstr.textContent = instruction;
+
+            const icons = {
+                straight: 'M12 19V5M5 12l7-7 7 7',
+                left:     'M19 12H5M12 19l-7-7 7-7',
+                right:    'M5 12h14M12 5l7 7-7 7',
+                uturn:    'M17 16l4-4m0 0l-4-4m4 4H7a4 4 0 00-4 4',
+                finish:   'M5 13l4 4L19 7'
+            };
+            if (elPath && icons[direction]) {
+                elPath.setAttribute('d', icons[direction]);
+            }
+        };
+
+        window.toggleNavInstruction = function(show = true) {
+            const panel = document.getElementById('nav-instruction-panel');
+            if (panel) {
+                if (show) panel.classList.remove('hidden');
+                else panel.classList.add('hidden');
+            }
+        };
+
+        window.bukaChatbot = function() {
+            const panel = document.getElementById('chatbot-panel');
+            panel.classList.remove('hidden');
+            panel.classList.add('flex');
+            document.getElementById('chat-input')?.focus();
+        };
+
+        window.tutupChatbot = function() {
+            const panel = document.getElementById('chatbot-panel');
+            panel.classList.add('hidden');
+            panel.classList.remove('flex');
+        };
+
+
+        // =======================================================
+        // BASIS PENGETAHUAN RESMI 7 TOPIK EKOSISTEM MANGROVE
+        // =======================================================
+        const MANGROVE_KNOWLEDGE = {
+            1: {
+                judul: "📜 1. Profil dan Sejarah Kawasan",
+                konten: "<strong>Kawasan Paghet Seghagah</strong> berada di Dusun Barat, Desa Kelapapati, Kecamatan Bengkalis, Kabupaten Bengkalis, Riau.<br><br>" +
+                        "Dikelola secara kolaboratif oleh <strong>Kelompok Pengelola Mangrove dan Ekowisata Kelapapati Laut (Pokdarwis)</strong>, masyarakat lokal, Politeknik Negeri Bengkalis, pemerintah daerah, dan mitra industri.<br><br>" +
+                        "<strong>Sejarah:</strong> Bermula pada tahun 2012 dari inisiatif warga, pemuda, dan nelayan karena dua masalah utama: abrasi berat di Selat Bengkalis dan penebangan liar yang membuat air pasang masuk ke pekarangan. Upaya awal mencakup 14 hektar area rehabilitasi, yang kini diperluas menjadi target <strong>±45 hektar</strong>.<br><br>" +
+                        "<strong>Visi 2030:</strong> Menjadi pusat konservasi mangrove, riset pesisir, dan ekowisata berskala nasional.<br><br>" +
+                        "<strong>Misi Utama:</strong><br>" +
+                        "1. Melindungi dan merehabilitasi ekosistem dari degradasi.<br>" +
+                        "2. Mengembangkan edukasi dan penelitian.<br>" +
+                        "3. Mendorong ekonomi masyarakat melalui ekowisata ramah lingkungan.<br>" +
+                        "4. Membangun kemitraan multipihak."
+            },
+            2: {
+                judul: "📊 2. Data Kawasan Paghet Seghagah",
+                konten: "<strong>Ringkasan Statistik Kawasan:</strong><br><br>" +
+                        "• <strong>Luas Kawasan:</strong> ±45 hektar<br>" +
+                        "• <strong>Penanaman:</strong> Lebih dari 25.500 pohon mangrove<br>" +
+                        "• <strong>Kunjungan:</strong> 5.000+ pengunjung per tahun<br>" +
+                        "• <strong>Jalur Ekowisata:</strong> 3 jalur, boardwalk kayu lebih dari 800 meter<br>" +
+                        "• <strong>Katalog Spesies:</strong> 34 spesies (21 mangrove sejati, 6 mangrove asosiasi, 7 biota fauna)<br>" +
+                        "• <strong>Total Flora & Fauna:</strong> Diperkirakan lebih dari 60 spesies terlindungi."
+            },
+            3: {
+                judul: "🛡️ 3. Mengapa Mangrove Penting?",
+                konten: "Mangrove memiliki 4 peran ekologis & sosial krusial:<br><br>" +
+                        "1. <strong>Penahan Abrasi & Badai:</strong> Batang dan akar yang rapat memecah gelombang laut Selat Bengkalis dan menahan pengikisan garis pantai.<br><br>" +
+                        "2. <strong>Penyimpan Karbon Biru (Blue Carbon):</strong> Sedimen lumpur mangrove mengunci karbon dalam jangka panjang. Kapasitas serapannya mencapai <strong>3–10 kali lebih besar per hektar</strong> dibandingkan hutan daratan biasa.<br><br>" +
+                        "3. <strong>Tempat Asuhan Biota (Nursery Ground):</strong> Menjadi rumah tumbuh benih udang, ikan, kepiting bakau, dan kerang yang menopang ekonomi nelayan lokal Bengkalis.<br><br>" +
+                        "4. <strong>Laboratorium Alam:</strong> Sarana edukasi dan riset lapangan terbuka bagi pelajar, mahasiswa, dan peneliti."
+            },
+            4: {
+                judul: "🌿 4. Adaptasi Unik Tumbuhan Mangrove",
+                konten: "Mangrove hidup di tanah terendam air laut dengan salinitas tinggi dan minim oksigen. Tumbuhan ini memiliki 3 adaptasi istimewa:<br><br>" +
+                        "1. <strong>Sistem Perakaran Khusus:</strong><br>" +
+                        "• <em>Akar Napas (Pneumatofor):</em> Menyembul dari lumpur seperti pensil untuk pertukaran udara saat pasang (contoh: Api-api).<br>" +
+                        "• <em>Akar Tunjang:</em> Menopang batang kokoh menghadapi hantaman arus ombak (contoh: Bakau Minyak).<br>" +
+                        "• <em>Akar Lutut & Akar Papan:</em> Memperkokoh cengkeraman di lumpur lunak.<br><br>" +
+                        "2. <strong>Kelenjar Pengeluaran Garam:</strong> Daun tebal sukulen membuang kelebihan garam melalui stomata. Garam mengkristal tampak seperti lapisan putih keperakan di sisi bawah daun.<br><br>" +
+                        "3. <strong>Reproduksi Vivipar (Propagul):</strong> Biji berkecambah saat masih menempel di pohon induk hingga membentuk propagul memanjang seperti tombak. Saat jatuh, ia langsung menancap di lumpur agar tidak hanyut terseret pasang."
+            },
+            5: {
+                judul: "🌳 5. Jenis Mangrove Kunci di Kawasan",
+                konten: "Tercatat 21 mangrove sejati dan 6 mangrove asosiasi di kawasan:<br><br>" +
+                        "• <strong>Api-api Putih (<em>Avicennia alba</em>):</strong> Akar napas pensil, pionir tangguh, daun bawah keperakan (Status IUCN: LC).<br>" +
+                        "• <strong>Bakau Minyak (<em>Rhizophora apiculata</em>):</strong> Akar tunjang kokoh, penahan ombak utama (Status: LC).<br>" +
+                        "• <strong>Blukap (<em>Rhizophora mucronata</em>):</strong> Propagul panjang, asuhan biota (Status: LC).<br>" +
+                        "• <strong>Prepat (<em>Sonneratia alba</em>):</strong> Akar pasak, bunga mekar malam hari (Status: LC).<br>" +
+                        "• <strong>Pedada (<em>Sonneratia caseolaris</em>):</strong> Buah diolah menjadi sirup & dodol khas (Status: NT).<br>" +
+                        "• <strong>Lindur (<em>Bruguiera gymnorhiza</em>):</strong> Akar lutut, bunga merah (Status: LC).<br>" +
+                        "• <strong>Nyireh Bunga (<em>Xylocarpus granatum</em>):</strong> Buah bundar besar hingga 20 cm (Status: LC).<br><br>" +
+                        "<em>Mangrove Asosiasi:</em> Tumbuh di zona peralihan daratan seperti bebaghu, ketapang, dan nibung memperkuat sabuk hijau."
+            },
+            6: {
+                judul: "🦀 6. Fauna dan Biota Pesisir",
+                konten: "Keanekaragaman fauna yang hidup di Paghet Seghagah:<br><br>" +
+                        "• <strong>Krustasea & Ikan:</strong> Kepiting Bakau (<em>Scylla serrata</em>) bernilai ekonomi tinggi di sela akar tunjang, Ikan Gelodok (ikan amfibi pelompat lumpur), dan Udang Windu.<br><br>" +
+                        "• <strong>Moluska (7 Spesies):</strong> Lokan mangrove (<em>Polymesoda expansa</em>), Sepetang, Siput babi pemakan serasah, Siput bintang, Siput bongan, Siput pinang, dan Siput mata merah.<br><br>" +
+                        "• <strong>Burung Pesisir:</strong> Tajuk bakau menjadi habitat Kuntul Karang, Raja Udang Pesisir, dan Burung Madu. Menjadi jalur persinggahan burung migran antarbenua (tersedia Menara Pantau Burung)."
+            },
+            7: {
+                judul: "♻️ 7. Program Konservasi dan Pengelolaan",
+                konten: "Empat pilar utama pengelolaan berkelanjutan:<br><br>" +
+                        "1. <strong>Nursery (Pembibitan Mandiri):</strong> Pembibitan dengan induk lokal (<em>Rhizophora mucronata</em> & <em>Avicennia marina</em>) untuk rehabilitasi pesisir berkelanjutan.<br><br>" +
+                        "2. <strong>Program Adopsi Pohon:</strong> Peluang bagi mitra CSR perusahaan atau perseorangan mendanai penanaman, pemeliharaan, dan monitoring pohon mangrove.<br><br>" +
+                        "3. <strong>Patroli Sabuk Hijau:</strong> Pengawasan rutin Pokdarwis mencegah penebangan liar, alih fungsi lahan, dan perburuan liar.<br><br>" +
+                        "4. <strong>Bank Sampah Pesisir:</strong> Pembersihan rutin sampah plastik yang tersangkut di perakaran mangrove dikelola melalui Bank Sampah Paghet Seghagah."
+            }
+        };
+
+        window.pilihTopikAI = function(nomor) {
+            const data = MANGROVE_KNOWLEDGE[nomor];
+            if (!data) return;
+
+            tambahPesanChat(data.judul, 'user');
+            
+            const loadingId = 'loading-' + Date.now();
+            tambahPesanChat('Memuat data kawasan...', 'ai', loadingId);
+
+            setTimeout(() => {
+                document.getElementById(loadingId)?.remove();
+                tambahPesanChat(data.konten, 'ai');
+            }, 300);
+        };
+
+        window.kirimPesanAI = async function() {
+            const input = document.getElementById('chat-input');
+            const pesan = input.value.trim();
+            if (!pesan) return;
+
+            tambahPesanChat(pesan, 'user');
+            input.value = '';
+
+            const loadingId = 'loading-' + Date.now();
+            tambahPesanChat('Sedang mencari informasi...', 'ai', loadingId);
+
+            const q = pesan.toLowerCase();
+
+            // Cek pencocokan dengan 7 topik
+            let matchedTopic = null;
+            if (q.includes('profil') || q.includes('sejarah') || q.includes('kelapapati') || q.includes('paghet') || q.includes('visi') || q.includes('misi')) {
+                matchedTopic = 1;
+            } else if (q.includes('data') || q.includes('luas') || q.includes('hektar') || q.includes('katalog') || q.includes('jumlah pohon') || q.includes('statistik')) {
+                matchedTopic = 2;
+            } else if (q.includes('fungsi') || q.includes('penting') || q.includes('manfaat') || q.includes('abrasi') || q.includes('karbon') || q.includes('blue carbon')) {
+                matchedTopic = 3;
+            } else if (q.includes('adaptasi') || q.includes('akar') || q.includes('garam') || q.includes('propagul') || q.includes('vivipar')) {
+                matchedTopic = 4;
+            } else if (q.includes('spesies') || q.includes('jenis') || q.includes('pohon') || q.includes('bakau') || q.includes('api-api') || q.includes('pedada') || q.includes('sonneratia')) {
+                matchedTopic = 5;
+            } else if (q.includes('fauna') || q.includes('hewan') || q.includes('satwa') || q.includes('kepiting') || q.includes('ikan') || q.includes('burung') || q.includes('moluska') || q.includes('siput')) {
+                matchedTopic = 6;
+            } else if (q.includes('konservasi') || q.includes('adopsi') || q.includes('nursery') || q.includes('bibit') || q.includes('sampah') || q.includes('patroli')) {
+                matchedTopic = 7;
+            }
+
+            if (matchedTopic) {
+                setTimeout(() => {
+                    document.getElementById(loadingId)?.remove();
+                    tambahPesanChat(MANGROVE_KNOWLEDGE[matchedTopic].konten, 'ai');
+                }, 350);
+                return;
+            }
+
+            // Jika ada koneksi AI backend
+            try {
+                const data = await app.chatWithAI(pesan);
+                document.getElementById(loadingId)?.remove();
+                tambahPesanChat(data.reply || MANGROVE_KNOWLEDGE[3].konten, 'ai');
+            } catch (error) {
+                document.getElementById(loadingId)?.remove();
+                tambahPesanChat(MANGROVE_KNOWLEDGE[3].konten, 'ai');
+            }
+        };
+
+        // =======================================================
+        // FITUR KAMERA PINTAR: SCAN QR POI EDUKASI
+        // =======================================================
+        let poiScannerInstance = null;
+
+        window.bukaKameraPintarPoi = async function() {
+            const modal = document.getElementById('modal-kamera-pintar');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            try {
+                if (typeof Html5Qrcode === 'undefined') {
+                    console.warn('Html5Qrcode belum siap');
+                    return;
+                }
+
+                if (!poiScannerInstance) {
+                    poiScannerInstance = new Html5Qrcode('poi-qr-reader');
+                }
+
+                const fallbackBg = document.getElementById('poi-scanner-bg-fallback');
+                if (fallbackBg) fallbackBg.classList.add('opacity-0');
+
+                await poiScannerInstance.start(
+                    { facingMode: 'environment' },
+                    {
+                        fps: 15,
+                        disableFlip: false
+                    },
+                    (decodedText) => {
+                        window.onPoiQrScanned(decodedText);
+                    },
+                    (errorMessage) => {}
+                );
+            } catch (err) {
+                console.warn('Kamera POI tidak dapat diaktifkan otomatis:', err);
+            }
+        };
+
+        window.tutupKameraPintarPoi = async function() {
+            const modal = document.getElementById('modal-kamera-pintar');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+
+            if (poiScannerInstance) {
+                try {
+                    await poiScannerInstance.stop();
+                } catch (e) {}
+            }
+        };
+
+        window.onPoiQrScanned = async function(rawCode) {
+            console.log("📷 QR POI Terdeteksi:", rawCode);
+            await window.tutupKameraPintarPoi();
+            window.prosesTampilkanDetailPoi(rawCode);
+        };
+
+        window.promptManualPoiCode = function() {
+            const code = prompt('Masukkan Kode Titik POI (Contoh: POI-01):', 'POI-01');
+            if (code && code.trim() !== '') {
+                window.tutupKameraPintarPoi();
+                window.prosesTampilkanDetailPoi(code.trim());
+            }
+        };
+
+        window.prosesTampilkanDetailPoi = async function(identifier) {
+            const cleanCode = identifier.replace(/^MG-POI[:-]/i, '').trim();
+
+            try {
+                const res = await fetch('/api/v1/public/pois/' + encodeURIComponent(cleanCode), {
+                    headers: {
+                        'Accept': 'application/json',
+                        'ngrok-skip-browser-warning': '69420'
+                    }
+                });
+
+                if (res.ok) {
+                    const result = await res.json();
+                    if (result.success && result.data) {
+                        renderModalDetailPoi(result.data);
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.warn("Gagal memanggil API POI, gunakan data lokal:", e);
+            }
+
+            // Fallback cerdas jika offline
+            renderModalDetailPoi({
+                code: cleanCode,
+                name: cleanCode.toUpperCase() === 'POI-01' ? 'Pohon Bakau Minyak (Rhizophora apiculata)' : 'Titik Edukasi ' + cleanCode,
+                category: 'edukasi',
+                description: 'Pohon Bakau Minyak (Rhizophora apiculata) merupakan spesies mangrove dominan di pesisir Bengkalis.\n\nMemiliki akar tunjang kokoh yang menahan abrasi dan pasang surut, serta menjadi tempat pemijahan dan pembesaran anakan kepiting bakau dan ikan pesisir.',
+                cover_url: '/app/img/latar_jalur2.jpeg',
+                media: [
+                    { type: 'video', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+                ]
+            });
+        };
+
+        function renderModalDetailPoi(poi) {
+            document.getElementById('poi-popup-title').textContent = poi.name;
+            document.getElementById('poi-popup-code').textContent = 'KODE TITIK: ' + poi.code;
+            document.getElementById('poi-popup-badge').textContent = (poi.category || 'EDUKASI').toUpperCase();
+            document.getElementById('poi-popup-description').textContent = poi.description;
+
+            const mediaImages = (poi.media || []).filter(m => m.type === 'image' && m.url).map(m => m.url);
+            const rawList = Array.isArray(poi.images) && poi.images.length > 0
+                ? poi.images
+                : [poi.cover_url, ...mediaImages];
+            const poiImages = [...new Set(rawList.filter(Boolean))];
+            if (poiImages.length === 0) {
+                poiImages.push('/app/img/latar_jalur2.jpeg');
+            }
+
+            const poiSlider = document.getElementById('poi-popup-slider');
+            if (poiSlider) {
+                poiSlider.setAttribute('data-pwa-carousel', '');
+                poiSlider.innerHTML = buildSliderMarkup(poiImages, poi.name, false);
+                startPwaCarousels(poiSlider, 'poi-modal');
+            }
+
+            const videoContainer = document.getElementById('poi-popup-video-container');
+            const videoWrapper = document.getElementById('poi-popup-video-wrapper');
+            
+            const videoMedia = (poi.media || []).find(m => m.type === 'video');
+            if (videoMedia && videoMedia.url) {
+                videoContainer.classList.remove('hidden');
+                let videoEmbedUrl = videoMedia.url;
+                if (videoEmbedUrl.includes('youtube.com/watch?v=')) {
+                    videoEmbedUrl = videoEmbedUrl.replace('watch?v=', 'embed/');
+                } else if (videoEmbedUrl.includes('youtu.be/')) {
+                    videoEmbedUrl = videoEmbedUrl.replace('youtu.be/', 'www.youtube.com/embed/');
+                }
+                videoWrapper.innerHTML = `<iframe src="${videoEmbedUrl}" class="w-full h-full border-0" allowfullscreen></iframe>`;
+            } else {
+                videoContainer.classList.add('hidden');
+                videoWrapper.innerHTML = '';
+            }
+
+            const modal = document.getElementById('modal-detail-poi-scanned');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        window.tutupDetailPoiScanned = function() {
+            clearCarouselGroup('poi-modal');
+            const modal = document.getElementById('modal-detail-poi-scanned');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+            const videoWrapper = document.getElementById('poi-popup-video-wrapper');
+            if (videoWrapper) videoWrapper.innerHTML = '';
+        };
+
+
+        function tambahPesanChat(teks, pengirim, id = null) {
+            const container = document.getElementById('chat-messages');
+            const div = document.createElement('div');
+            if (id) div.id = id;
+
+            if (pengirim === 'user') {
+                div.className = "flex gap-2 max-w-[85%] self-end justify-end";
+                div.innerHTML = `
+                    <div class="bg-gradient-to-r from-emerald-700 to-teal-700 text-white p-3.5 rounded-2xl rounded-tr-none text-xs md:text-sm shadow-sm leading-relaxed">${teks}</div>
+                `;
+            } else {
+                div.className = "flex gap-2.5 max-w-[85%]";
+                div.innerHTML = `
+                    <div class="w-8 h-8 bg-emerald-700 text-white rounded-full flex items-center justify-center flex-shrink-0 text-xs font-bold shadow-sm">AI</div>
+                    <div class="bg-white border border-gray-200/80 p-3.5 rounded-2xl rounded-tl-none text-xs md:text-sm text-gray-700 shadow-sm leading-relaxed">${teks}</div>
+                `;
+            }
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function startApp() {
+            // ✅ Otomatis deteksi & reset jika membuka aplikasi di hari yang berbeda
+            if (window.app && window.app.checkAndResetExpiredDay()) {
+                console.info("Sesi hari sebelumnya telah di-reset untuk kunjungan hari baru.");
+            }
+
+            try {
+                await initDB();
+            } catch (e) {
+                console.warn("DB init warning:", e);
+            }
+            
+            try {
+                syncOfflineData();
+            } catch (e) {}
+
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('/app/sw.js', { updateViaCache: 'none' })
+                    .then((reg) => {
+                        if (reg && typeof reg.update === 'function') {
+                            reg.update().catch(() => {});
+                        }
+                    })
+                    .catch(() => {});
+            }
+
+            try {
+                await ambilDataRute();
+            } catch (e) {
+                console.warn("Route fetch error:", e);
+            }
+
+            // ✅ SELALU MULAI DI LAYAR DASBOR UTAMA
+            showScreen('screen-dashboard');
+
+            window.updateDashboardUi();
+        }
+
+        window.updateDashboardUi = function() {
+            const activeVisit = localStorage.getItem('active_visit_uuid');
+            const sessionBanner = document.getElementById('active-session-banner');
+            const dailyPassBanner = document.getElementById('daily-pass-banner');
+            const hasPass = window.app && window.app.hasActiveDailyPass();
+
+            if (activeVisit) {
+                if (sessionBanner) sessionBanner.classList.remove('hidden');
+                if (dailyPassBanner) dailyPassBanner.classList.add('hidden');
+                window.startSosTracker();
+                window.mulaiPemantauanPeringatanAdmin();
+            } else if (hasPass) {
+                if (sessionBanner) sessionBanner.classList.add('hidden');
+                if (dailyPassBanner) {
+                    dailyPassBanner.classList.remove('hidden');
+                    const info = window.app.getDailyPassInfo();
+                    const titleEl = document.getElementById('daily-pass-text-title');
+                    const subtitleEl = document.getElementById('daily-pass-text-subtitle');
+                    if (titleEl) {
+                        titleEl.textContent = `Tiket Harian Aktif: ${info.userName} (${info.partySize} Jiwa)`;
+                    }
+                    if (subtitleEl) {
+                        subtitleEl.textContent = `Anda bebas melanjutkan tracking ke jalur berikutnya hari ini tanpa perlu registrasi ulang.`;
+                    }
+                }
+            } else {
+                if (sessionBanner) sessionBanner.classList.add('hidden');
+                if (dailyPassBanner) dailyPassBanner.classList.add('hidden');
+            }
+        };
+
+        window.lanjutkanSesiNavigasi = async function() {
+            const activeVisit = localStorage.getItem('active_visit_uuid');
+            const token = localStorage.getItem('mangrove_token');
+
+            if (!activeVisit || !token) {
+                alert('Tidak ada sesi navigasi aktif.');
+                return;
+            }
+
+            showScreen('screen-navigation');
+            
+            const ruteIds = Object.keys(dataRuteDariApi);
+            const defaultRute = dataRuteDariApi[ruteIds[0]];
+            
+            if (defaultRute) {
+                const kodeRute = defaultRute.code;
+                const dataGeometriAktif = kumpulanRuteGeoJson[kodeRute];
+
+                if (dataGeometriAktif) {
+                    try {
+                        const mapInstance = await initMap('map-container', dataGeometriAktif);
+                        const koordinatRute = dataGeometriAktif.geometry.coordinates;
+                        navEngine = new NavigasiTurnByTurn(koordinatRute, mapInstance);
+                        navEngine.mulaiNavigasi();
+                    } catch (err) {
+                        console.error("Map init error:", err);
+                    }
+                }
+            }
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startApp);
+        } else {
+            startApp();
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,855 @@
+Project mangrove_explorer {
+  database_type: 'MySQL'
+  Note: 'Skema Database Mangrove Explorer - Tersusun Rapi per Klaster Domain (43 Tabel)'
+}
+
+// ==========================================================
+// 1. KLASTER AUTENTIKASI, PERAN & PENGGUNA
+// ==========================================================
+TableGroup auth_users [color: #2563EB] {
+  roles
+  permissions
+  role_permission
+  visit_purposes
+  users
+  passkeys
+  consents
+  sessions
+  password_reset_tokens
+  otp_codes
+  api_tokens
+  personal_access_tokens
+  audit_logs
+}
+
+Table roles {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(80) [not null]
+  description varchar(255)
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table permissions {
+  id bigint [pk, increment]
+  code varchar(80) [unique, not null]
+  name varchar(120) [not null]
+  group varchar(40)
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table role_permission {
+  id bigint [pk, increment]
+  role_id bigint [not null, ref: > roles.id]
+  permission_id bigint [not null, ref: > permissions.id]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (role_id, permission_id) [unique]
+  }
+}
+
+Table visit_purposes {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(120) [not null]
+  route_category enum_route_category [default: 'edukasi']
+  sort_order int [default: 0]
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table users {
+  id bigint [pk, increment]
+  uuid char(36) [unique, not null]
+  role_id bigint [not null, ref: > roles.id]
+  visit_purpose_id bigint [ref: > visit_purposes.id]
+  name varchar(120) [not null]
+  email varchar(190) [unique]
+  phone varchar(20) [unique]
+  password varchar(255)
+  two_factor_secret text
+  two_factor_recovery_codes text
+  two_factor_confirmed_at timestamp
+  origin_city varchar(120)
+  organization varchar(150)
+  group_members json
+  registered_ip_hash char(64)
+  status enum_user_status [default: 'active']
+  last_login_at timestamp
+  remember_token varchar(100)
+  created_at timestamp
+  updated_at timestamp
+  deleted_at timestamp
+}
+
+Table passkeys {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  name varchar(120) [default: 'Google Passkey']
+  credential_id varchar(512) [unique, not null]
+  public_key_pem text [not null]
+  algorithm int [default: -7]
+  sign_count bigint [default: 0]
+  transports json
+  last_used_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table consents {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  type enum_consent_type [not null]
+  version varchar(20) [not null]
+  granted boolean [default: true]
+  granted_at timestamp
+  revoked_at timestamp
+  ip_hash char(64)
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table sessions {
+  id varchar(255) [pk]
+  user_id bigint [ref: > users.id]
+  ip_address varchar(45)
+  user_agent text
+  payload longtext [not null]
+  last_activity int [not null]
+}
+
+Table password_reset_tokens {
+  email varchar(255) [pk]
+  token varchar(255) [not null]
+  created_at timestamp
+}
+
+Table otp_codes {
+  id bigint [pk, increment]
+  recipient varchar(190) [not null]
+  code_hash char(64) [not null]
+  purpose enum_otp_purpose [default: 'login']
+  attempts tinyint [default: 0]
+  expires_at timestamp [not null]
+  consumed_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table api_tokens {
+  id bigint [pk, increment]
+  tokenable_type varchar(255) [not null]
+  tokenable_id bigint [not null]
+  name varchar(255) [not null]
+  token varchar(64) [unique, not null]
+  abilities text
+  last_used_at timestamp
+  expires_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table personal_access_tokens {
+  id bigint [pk, increment]
+  tokenable_type varchar(255) [not null]
+  tokenable_id bigint [not null]
+  name text [not null]
+  token varchar(64) [unique, not null]
+  abilities text
+  last_used_at timestamp
+  expires_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  user_id bigint [ref: > users.id]
+  action varchar(80) [not null]
+  subject_type varchar(120)
+  subject_id bigint
+  before json
+  after json
+  ip_address varchar(45)
+  user_agent varchar(255)
+  created_at timestamp
+}
+
+// ==========================================================
+// 2. KLASTER RUTE, NAVIGASI SPASIAL & GERBANG
+// ==========================================================
+TableGroup routes_navigation [color: #059669] {
+  gates
+  route_nodes
+  route_segments
+  routes
+  route_segment_map
+  offline_packages
+  daily_stats
+}
+
+Table gates {
+  id bigint [pk, increment]
+  code varchar(20) [unique, not null]
+  name varchar(120) [not null]
+  description varchar(255)
+  location point
+  capacity_per_day smallint [default: 0]
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table route_nodes {
+  id bigint [pk, increment]
+  code varchar(40) [unique, not null]
+  location point [not null]
+  kind enum_node_kind [default: 'junction']
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table route_segments {
+  id bigint [pk, increment]
+  from_node_id bigint [not null, ref: > route_nodes.id]
+  to_node_id bigint [not null, ref: > route_nodes.id]
+  geometry linestring [not null]
+  length_m decimal(8,2) [not null]
+  surface enum_surface [default: 'boardwalk']
+  tidal_restricted boolean [default: false]
+  is_oneway boolean [default: false]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table routes {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(150) [not null]
+  description text
+  category enum_route_category [not null]
+  difficulty enum_difficulty [default: 'easy']
+  distance_m int [default: 0]
+  est_minutes smallint [default: 0]
+  max_duration_min smallint [default: 180]
+  cover_url varchar(500)
+  gallery_images json
+  status enum_publish_status [default: 'draft']
+  version int [default: 1]
+  created_by bigint [ref: > users.id]
+  created_at timestamp
+  updated_at timestamp
+  deleted_at timestamp
+}
+
+Table route_segment_map {
+  id bigint [pk, increment]
+  route_id bigint [not null, ref: > routes.id]
+  route_segment_id bigint [not null, ref: > route_segments.id]
+  sequence smallint [not null]
+  is_reverse boolean [default: false]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (route_id, sequence) [unique]
+  }
+}
+
+Table offline_packages {
+  id bigint [pk, increment]
+  route_id bigint [ref: > routes.id]
+  version int [not null]
+  file_path varchar(500) [not null]
+  size_bytes bigint [default: 0]
+  sha256 char(64) [not null]
+  manifest json
+  status enum_package_status [default: 'building']
+  built_at timestamp
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (route_id, version) [unique]
+  }
+}
+
+Table daily_stats {
+  id bigint [pk, increment]
+  stat_date date [not null]
+  route_id bigint [ref: > routes.id]
+  total_visits int [default: 0]
+  total_distance_m int [default: 0]
+  total_duration_min int [default: 0]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (stat_date, route_id) [unique]
+  }
+}
+
+// ==========================================================
+// 3. KLASTER POI, SPESIES & QR EDUKASI
+// ==========================================================
+TableGroup pois_education [color: #10B981] {
+  species
+  knowledge_chunks
+  pois
+  poi_media
+  route_pois
+  qr_codes
+}
+
+Table species {
+  id bigint [pk, increment]
+  code varchar(40) [unique, not null]
+  scientific_name varchar(150) [not null]
+  common_name varchar(150)
+  family varchar(100)
+  description text
+  photo_url varchar(500)
+  status enum_species_status [default: 'published']
+  created_at timestamp
+  updated_at timestamp
+  deleted_at timestamp
+}
+
+Table knowledge_chunks {
+  id bigint [pk, increment]
+  species_id bigint [ref: > species.id]
+  title varchar(200) [not null]
+  content longtext [not null]
+  metadata json
+  is_published boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table pois {
+  id bigint [pk, increment]
+  code varchar(40) [unique, not null]
+  name varchar(150) [not null]
+  description text
+  location point [not null]
+  radius_m decimal(5,2) [default: 20]
+  category enum_poi_category [default: 'edukasi']
+  species_id bigint [ref: > species.id]
+  cover_url varchar(500)
+  status enum_publish_status [default: 'draft']
+  created_at timestamp
+  updated_at timestamp
+  deleted_at timestamp
+}
+
+Table poi_media {
+  id bigint [pk, increment]
+  poi_id bigint [not null, ref: > pois.id]
+  type enum_media_type [default: 'image']
+  url varchar(500) [not null]
+  caption varchar(255)
+  sort_order smallint [default: 0]
+  size_bytes int
+  mime_type varchar(100)
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table route_pois {
+  id bigint [pk, increment]
+  route_id bigint [not null, ref: > routes.id]
+  poi_id bigint [not null, ref: > pois.id]
+  sequence smallint [not null]
+  distance_from_start_m decimal(8,2) [default: 0]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (route_id, sequence) [unique]
+  }
+}
+
+Table qr_codes {
+  id bigint [pk, increment]
+  gate_id bigint [ref: > gates.id]
+  poi_id bigint [ref: > pois.id]
+  token_hash char(64) [unique, not null]
+  plain_token varchar(128)
+  nonce char(36) [not null]
+  expires_at timestamp [not null]
+  is_active boolean [default: true]
+  used_at timestamp
+  used_by_user_id bigint [ref: > users.id]
+  used_by_session_id bigint [ref: > visit_sessions.id]
+  created_by bigint [ref: > users.id]
+  created_at timestamp
+  updated_at timestamp
+  deleted_at timestamp
+}
+
+// ==========================================================
+// 4. KLASTER KUNJUNGAN, TRACKING & INTERAKSI PENGUNJUNG
+// ==========================================================
+TableGroup visit_tracking [color: #0D9488] {
+  visit_sessions
+  location_logs
+  poi_visits
+  scan_logs
+  chat_logs
+}
+
+Table visit_sessions {
+  id bigint [pk, increment]
+  uuid char(36) [unique, not null]
+  user_id bigint [not null, ref: > users.id]
+  gate_id bigint [not null, ref: > gates.id]
+  route_id bigint [ref: > routes.id]
+  visit_purpose_id bigint [ref: > visit_purposes.id]
+  status enum_visit_status [default: 'checked_in']
+  package_version int
+  party_size tinyint [default: 1]
+  group_members json
+  checked_in_at timestamp [not null]
+  started_at timestamp
+  ended_at timestamp
+  checkout_warning_at timestamp
+  checkout_warning_message varchar(500)
+  distance_m int [default: 0]
+  last_position point
+  last_seen_at timestamp
+  device_info json
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table location_logs {
+  id bigint [pk, increment]
+  visit_session_id bigint [not null, ref: > visit_sessions.id]
+  client_uuid char(36) [not null]
+  location point [not null]
+  accuracy_m decimal(6,2)
+  speed_mps decimal(5,2)
+  snapped_progress_m int
+  recorded_at datetime [not null]
+  received_at datetime [not null]
+
+  indexes {
+    (client_uuid, recorded_at) [unique]
+  }
+}
+
+Table poi_visits {
+  id bigint [pk, increment]
+  visit_session_id bigint [not null, ref: > visit_sessions.id]
+  poi_id bigint [not null, ref: > pois.id]
+  client_uuid char(36) [unique, not null]
+  method enum_poi_visit_method [default: 'geofence']
+  visited_at timestamp [not null]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    (visit_session_id, poi_id) [unique]
+  }
+}
+
+Table scan_logs {
+  id bigint [pk, increment]
+  visit_session_id bigint [ref: > visit_sessions.id]
+  image_url varchar(500)
+  species_id bigint [ref: > species.id]
+  confidence decimal(4,3)
+  source enum_scan_source [default: 'ondevice']
+  client_uuid char(36) [unique, not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table chat_logs {
+  id bigint [pk, increment]
+  visit_session_id bigint [ref: > visit_sessions.id]
+  user_id bigint [ref: > users.id]
+  question text [not null]
+  answer text
+  source_chunk_ids json
+  tokens_in int [default: 0]
+  tokens_out int [default: 0]
+  latency_ms int [default: 0]
+  rating tinyint
+  created_at timestamp
+  updated_at timestamp
+}
+
+// ==========================================================
+// 5. KLASTER KESELAMATAN, PERINGATAN & SOS
+// ==========================================================
+TableGroup safety_sos [color: #E11D48] {
+  hazard_zones
+  advisories
+  alerts
+  sos_events
+  notification_logs
+}
+
+Table hazard_zones {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  name varchar(120) [not null]
+  description text
+  geometry polygon [not null]
+  type enum_hazard_type [default: 'tidal']
+  severity enum_severity_3 [default: 'medium']
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table advisories {
+  id bigint [pk, increment]
+  type enum_advisory_type [not null]
+  severity enum_severity_4 [default: 'low']
+  title varchar(200) [not null]
+  body text [not null]
+  route_id bigint [ref: > routes.id]
+  hazard_zone_id bigint [ref: > hazard_zones.id]
+  starts_at timestamp [not null]
+  ends_at timestamp
+  is_active boolean [default: true]
+  created_by bigint [ref: > users.id]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table alerts {
+  id bigint [pk, increment]
+  visit_session_id bigint [ref: > visit_sessions.id]
+  assigned_to bigint [ref: > users.id]
+  type enum_alert_type [not null]
+  severity enum_severity_4 [default: 'medium']
+  status enum_alert_status [default: 'open']
+  title varchar(200) [not null]
+  message text
+  context json
+  acknowledged_at timestamp
+  resolved_at timestamp
+  resolved_by bigint [ref: > users.id]
+  resolution_note text
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table sos_events {
+  id bigint [pk, increment]
+  visit_session_id bigint [not null, ref: > visit_sessions.id]
+  alert_id bigint [ref: > alerts.id]
+  client_uuid char(36) [unique, not null]
+  location point
+  accuracy_m decimal(6,2)
+  category enum_sos_category
+  message varchar(500)
+  status enum_sos_status [default: 'open']
+  triggered_at timestamp [not null]
+  received_at timestamp
+  handled_by bigint [ref: > users.id]
+  resolution_note text
+  resolved_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table notification_logs {
+  id bigint [pk, increment]
+  alert_id bigint [ref: > alerts.id]
+  sos_event_id bigint [ref: > sos_events.id]
+  channel enum_notif_channel [not null]
+  recipient varchar(190) [not null]
+  status enum_notif_status [default: 'queued']
+  attempt tinyint [default: 0]
+  error text
+  sent_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+// ==========================================================
+// 6. KLASTER GAMIFIKASI, SENSOR IoT & SISTEM / RISET
+// ==========================================================
+TableGroup gamification_iot_system [color: #7C3AED] {
+  achievements
+  user_achievements
+  sensors
+  sensor_readings
+  research_exports
+  settings
+  jobs
+}
+
+Table achievements {
+  id bigint [pk, increment]
+  code varchar(50) [unique, not null]
+  name varchar(120) [not null]
+  description text
+  rule json [not null]
+  icon_url varchar(500)
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table user_achievements {
+  user_id bigint [not null, ref: > users.id]
+  achievement_id bigint [not null, ref: > achievements.id]
+  visit_session_id bigint [ref: > visit_sessions.id]
+  awarded_at timestamp [not null]
+
+  indexes {
+    (user_id, achievement_id) [pk]
+  }
+}
+
+Table sensors {
+  id bigint [pk, increment]
+  code varchar(30) [unique, not null]
+  type varchar(50) [not null]
+  location point [not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table sensor_readings {
+  id bigint [pk, increment]
+  sensor_id bigint [not null, ref: > sensors.id]
+  metric enum_sensor_metric [not null]
+  value decimal(10,3) [not null]
+  recorded_at timestamp [not null]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table research_exports {
+  id bigint [pk, increment]
+  requested_by bigint [not null, ref: > users.id]
+  type enum_export_type [not null]
+  format enum_export_format [not null]
+  filters json
+  status enum_export_status [default: 'queued']
+  file_path varchar(500)
+  expires_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table settings {
+  id bigint [pk, increment]
+  key varchar(100) [unique, not null]
+  value json [not null]
+  is_secret boolean [default: false]
+  updated_by bigint [ref: > users.id]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table jobs {
+  id bigint [pk, increment]
+  queue varchar(255) [not null]
+  payload longtext [not null]
+  attempts tinyint [not null]
+  reserved_at int
+  available_at int [not null]
+  created_at int [not null]
+}
+
+// ==========================================================
+// DEFINISI ENUM
+// ==========================================================
+Enum enum_route_category {
+  edukasi
+  riset
+  ekologi
+}
+
+Enum enum_user_status {
+  active
+  suspended
+}
+
+Enum enum_consent_type {
+  location
+  terms
+  privacy
+}
+
+Enum enum_otp_purpose {
+  login
+  reset
+  verify
+}
+
+Enum enum_node_kind {
+  junction
+  waypoint
+  gate
+  poi
+}
+
+Enum enum_surface {
+  boardwalk
+  dirt
+  mixed
+}
+
+Enum enum_difficulty {
+  easy
+  medium
+  hard
+}
+
+Enum enum_publish_status {
+  draft
+  published
+  archived
+}
+
+Enum enum_package_status {
+  building
+  ready
+  failed
+}
+
+Enum enum_species_status {
+  draft
+  published
+}
+
+Enum enum_poi_category {
+  edukasi
+  ekologi
+  riset
+  safety
+}
+
+Enum enum_media_type {
+  image
+  audio
+  video
+}
+
+Enum enum_visit_status {
+  checked_in
+  in_progress
+  completed
+  abandoned
+  emergency
+}
+
+Enum enum_poi_visit_method {
+  geofence
+  qr_checkpoint
+  manual
+}
+
+Enum enum_scan_source {
+  ondevice
+  cloud
+}
+
+Enum enum_hazard_type {
+  tidal
+  wildlife
+  terrain
+  restricted
+}
+
+Enum enum_severity_3 {
+  low
+  medium
+  high
+}
+
+Enum enum_severity_4 {
+  low
+  medium
+  high
+  critical
+}
+
+Enum enum_advisory_type {
+  tidal
+  closure
+  weather
+  info
+}
+
+Enum enum_alert_type {
+  sos
+  idle
+  off_route
+  overdue
+  tidal
+  capacity
+  manual
+}
+
+Enum enum_alert_status {
+  open
+  acknowledged
+  resolved
+  dismissed
+}
+
+Enum enum_sos_category {
+  injury
+  lost
+  tidal
+  other
+}
+
+Enum enum_sos_status {
+  open
+  dispatched
+  resolved
+  false_alarm
+}
+
+Enum enum_notif_channel {
+  webpush
+  whatsapp
+  telegram
+  sms
+  email
+}
+
+Enum enum_notif_status {
+  queued
+  sent
+  failed
+}
+
+Enum enum_sensor_metric {
+  water_level
+  salinity
+  temperature
+  ph
+}
+
+Enum enum_export_type {
+  visits
+  spatial
+  sensors
+}
+
+Enum enum_export_format {
+  csv
+  geojson
+}
+
+Enum enum_export_status {
+  queued
+  running
+  ready
+  failed
+}
